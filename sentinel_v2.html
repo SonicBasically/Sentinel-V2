@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Sentinel UI V3</title>
+<title>Sentinel V2</title>
 <link rel="manifest" href="manifest.json" />
 <meta name="theme-color" content="#080808" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -218,6 +218,7 @@ body{--mode:var(--accent);}
 .ibt.send{background:var(--bg3);border-color:#2e2e2e;color:var(--text);}
 .ibt.send:hover{background:#222;}
 .ibt.rec{color:var(--red);border-color:var(--red);background:#140a0a;animation:rpulse 1s infinite;}
+.ibt.wake{color:var(--green);border-color:#1f5a35;}
 .ibt.tts-on{color:var(--accent);border-color:var(--accent2);}
 @keyframes rpulse{0%,100%{opacity:1}50%{opacity:0.6}}
 #statusbar{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--text3);}
@@ -359,7 +360,7 @@ select option{background:#161616;}
 <div id="shell">
 <div id="topbar">
   <button id="mobile-menu-btn" onclick="toggleSidebar()">☰</button>
-  <div class="logo"><div class="pulse" id="pulse"></div>SENTINEL UI V3</div>
+  <div class="logo"><div class="pulse" id="pulse"></div>SENTINEL V2</div>
   <div class="mode-badge" id="modeBadge" onclick="toggleAutoMode()" title="Current mode. Click to toggle auto-switching"><span id="mbIc">◈</span><span id="mbLabel">Assistant</span><span class="mb-auto" id="mbAuto">AUTO</span></div>
   <input id="ollamaUrl" class="tb-in" type="text" value="http://localhost:11434" />
   <select id="modelSel" class="tb-in">
@@ -536,11 +537,73 @@ var availableModels=[];
 var MODEL_ROUTES={vision:'moondream',code:'codellama',default:'mistral'};
 
 // Auto-detect host — if accessed from another device, use that device's IP
-   var API_KEY = localStorage.getItem('sentinel_api_key') || '';
-   if(!API_KEY){
-     API_KEY = (prompt('Enter Sentinel API key:')||'').trim();
-     if(API_KEY) localStorage.setItem('sentinel_api_key', API_KEY);
+   var API_KEY = '';
+   try{ API_KEY = (localStorage.getItem('sentinel_api_key')||'').trim(); }catch(e){}
+
+   // In-page API key popup (window.prompt does not work inside Electron).
+   // Shown only when no key is stored; checks the key against the backend before saving.
+   function showKeyModal(){
+     if(document.getElementById('keyModal')) return;
+     var st=document.createElement('style');
+     st.textContent=
+       '#keyModal{position:fixed;top:0;left:0;right:0;bottom:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.82);}'+
+       '#keyModal .km-box{width:min(420px,90vw);background:var(--bg1);border:1px solid var(--border2);border-radius:12px;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.6);}'+
+       '#keyModal .km-title{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--text);margin-bottom:6px;}'+
+       '#keyModal .km-sub{font-size:12.5px;color:var(--text2);line-height:1.5;margin-bottom:14px;}'+
+       '#keyModal .km-row{display:flex;gap:8px;}'+
+       '#keyModal input{flex:1;min-width:0;font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:0 10px;height:34px;outline:none;}'+
+       '#keyModal input:focus{border-color:var(--accent2);}'+
+       '#keyModal button{font-family:var(--mono);font-size:11px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--text2);padding:0 12px;height:34px;cursor:pointer;}'+
+       '#keyModal button:hover{color:var(--text);border-color:#3a3a3a;}'+
+       '#keyModal #kmGo{color:var(--accent);border-color:var(--accent2);}'+
+       '#keyModal #kmGo:disabled{opacity:.5;cursor:default;}'+
+       '#keyModal .km-err{min-height:16px;margin-top:10px;font-family:var(--mono);font-size:11px;color:#f87171;}';
+     document.head.appendChild(st);
+     var m=document.createElement('div');
+     m.id='keyModal';
+     m.innerHTML=
+       '<div class="km-box">'+
+         '<div class="km-title">SENTINEL V2</div>'+
+         '<div class="km-sub">No API key is saved on this device. Enter it to connect to the Sentinel backend.</div>'+
+         '<div class="km-row">'+
+           '<input id="kmInput" type="password" placeholder="API key" autocomplete="off" spellcheck="false" />'+
+           '<button id="kmShow" type="button">Show</button>'+
+           '<button id="kmGo" type="button">Connect</button>'+
+         '</div>'+
+         '<div class="km-err" id="kmErr"></div>'+
+       '</div>';
+     document.body.appendChild(m);
+     var inp=document.getElementById('kmInput'), err=document.getElementById('kmErr'),
+         go=document.getElementById('kmGo'), sh=document.getElementById('kmShow');
+     sh.onclick=function(){
+       var hidden=inp.type==='password';
+       inp.type=hidden?'text':'password';
+       sh.textContent=hidden?'Hide':'Show';
+     };
+     function submit(){
+       var k=inp.value.trim();
+       if(!k){ err.style.color='#f87171'; err.textContent='Enter the key first.'; return; }
+       go.disabled=true; err.style.color='var(--text2)'; err.textContent='Checking key...';
+       var base=''; try{ base=backend(); }catch(e){}
+       fetch(base+'/system/info',{headers:{'X-Api-Key':k}}).then(function(r){
+         if(r.status===401||r.status===403){
+           err.style.color='#f87171'; err.textContent='The backend rejected that key.'; go.disabled=false; return;
+         }
+         if(!r.ok){
+           err.style.color='#f87171'; err.textContent='Backend answered with status '+r.status+'. Key not saved.'; go.disabled=false; return;
+         }
+         try{ localStorage.setItem('sentinel_api_key',k); }catch(e){}
+         err.style.color='var(--text2)'; err.textContent='Connected. Loading...';
+         location.reload();
+       }).catch(function(){
+         err.style.color='#f87171'; err.textContent='Could not reach the backend at '+base+'. Is it running?'; go.disabled=false;
+       });
+     }
+     go.onclick=submit;
+     inp.addEventListener('keydown',function(e){ if(e.key==='Enter') submit(); });
+     setTimeout(function(){ inp.focus(); },50);
    }
+   if(!API_KEY) showKeyModal();
 
 var _host = window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
   ? window.location.hostname
@@ -728,10 +791,10 @@ var ACTION_SCHEMA='You are a conversational AI assistant. Respond naturally to c
 '- NEVER repeat completed actions from history.';
 
 var MODES={
-  assistant:'You are Sentinel UI V3, a J.A.R.V.I.S.-style AI with full Linux system control. '+ACTION_SCHEMA,
-  sysadmin:'You are Sentinel UI V3 in Sysadmin Mode. Senior Linux sysadmin with full system control. '+ACTION_SCHEMA,
-  developer:'You are Sentinel UI V3 in Developer Mode. Expert software engineer with system access. '+ACTION_SCHEMA,
-  security:'You are Sentinel UI V3 in Security Mode. Cybersecurity expert. Legitimate tasks only. '+ACTION_SCHEMA
+  assistant:'You are Sentinel V2, a J.A.R.V.I.S.-style AI with full Linux system control. '+ACTION_SCHEMA,
+  sysadmin:'You are Sentinel V2 in Sysadmin Mode. Senior Linux sysadmin with full system control. '+ACTION_SCHEMA,
+  developer:'You are Sentinel V2 in Developer Mode. Expert software engineer with system access. '+ACTION_SCHEMA,
+  security:'You are Sentinel V2 in Security Mode. Cybersecurity expert. Legitimate tasks only. '+ACTION_SCHEMA
 };
 
 // ── AUTO MODE SWITCHING ──
@@ -910,8 +973,22 @@ function toggleTTS(){
   stL.textContent='tts '+(ttsEnabled?'enabled':'disabled');
 }
 
+// Spoken replies: on the desktop itself they go through the backend /tts (Festival), the same voice as the
+// "Hey Sentinel" acknowledgement. From another device (phone over Tailscale) the backend's speakers are not the
+// phone's speakers, so those keep the browser voice. Also falls back to the browser voice if /tts fails.
 function speak(text){
-  if(!ttsEnabled||!window.speechSynthesis) return;
+  if(!ttsEnabled) return;
+  if(_host==='localhost'){
+    bfetch(backend()+'/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text})})
+      .then(function(r){if(!r.ok) throw new Error('HTTP '+r.status);})
+      .catch(function(){speakBrowser(text);});
+    return;
+  }
+  speakBrowser(text);
+}
+
+function speakBrowser(text){
+  if(!window.speechSynthesis) return;
   window.speechSynthesis.cancel();
   var plain=text.replace(/<[^>]*>/g,'').replace(/```[\s\S]*?```/g,'[code block]').replace(/`[^`]*`/g,'').slice(0,500);
   function doSpeak(){
@@ -1130,6 +1207,26 @@ async function tryGameCommand(text){
 }
 
 
+async function tryDirectCommand(text){
+  if(!text||text.split(/\s+/).length>12) return false;
+  sendBtn.disabled=true;
+  var d=null;
+  try{
+    var r=await bfetch(backend()+'/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:text})});
+    d=await r.json();
+  }catch(e){d=null;}
+  if(!d||!d.handled){sendBtn.disabled=false;return false;}
+  textarea.value='';textarea.style.height='auto';
+  addMsg('user',text);
+  addMsg('ai',d.reply);
+  speak(d.reply);
+  chatHistory.push({role:'user',content:text});
+  chatHistory.push({role:'assistant',content:d.reply});
+  sendBtn.disabled=false;
+  return true;
+}
+
+
 async function runAction(action){
   var b=backend();
   try{
@@ -1310,6 +1407,7 @@ async function send(){
   var text=textarea.value.trim();
   if(!text&&!attached) return;
   if(text&&!attached&&await tryGameCommand(text)) return;
+  if(text&&!attached&&await tryDirectCommand(text)) return;
   sendBtn.disabled=true;
   var hasImage=attached&&attached.isImage;
   if(!hasImage) autoDetectMode(text);
@@ -1327,7 +1425,7 @@ async function send(){
     prevDiv.innerHTML='<img src="'+attached.content+'" style="max-width:280px;border-radius:10px;border:1px solid var(--border2);" />';
     msgsEl.appendChild(prevDiv);autoScroll();
     chatHistory.push({role:'user',content:text||'Describe this image in detail.',images:[base64]});
-    messages=[{role:'system',content:'You are Sentinel UI V3. Analyze images thoroughly — describe what you see, colors, objects, text, and context.'}].concat(chatHistory);
+    messages=[{role:'system',content:'You are Sentinel V2. Analyze images thoroughly — describe what you see, colors, objects, text, and context.'}].concat(chatHistory);
     clearFile();
   }else{
     var apiContent=text;
@@ -1489,19 +1587,48 @@ chatEl.addEventListener('drop',function(e){e.preventDefault();dropEl.classList.r
 textarea.addEventListener('input',function(){textarea.style.height='auto';textarea.style.height=Math.min(textarea.scrollHeight,120)+'px';});
 textarea.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 
+// ── WAKE LISTENING ("Hey Sentinel") ──
+// The backend keeps the mic open and waits for the wake phrase. /api/voice/last_response reports
+// wake:{enabled,state} (state: loading, idle, awake, busy) and hands over spoken replies.
+// The mic button turns wake listening on and off (the choice is saved by the backend).
+var wakeEnabled=false;
+var wakeUIState='';
+
+function applyWakeUI(w){
+  if(!w) return;
+  var on=!!w.enabled, st=on?(w.state||'idle'):'off';
+  wakeEnabled=on;
+  recording=on;
+  if(st===wakeUIState) return;
+  wakeUIState=st;
+  micBtn.classList.toggle('rec',st==='awake'||st==='busy');
+  micBtn.classList.toggle('wake',st==='idle'||st==='loading');
+  micBtn.title=on?'Wake listening on: say "Hey Sentinel" (click to turn off)':'Wake listening off (click to turn on)';
+  textarea.placeholder=(st==='awake')?'Listening... say your command':'Ask Sentinel anything...';
+  if(st==='loading') stL.textContent='loading voice model...';
+  else if(st==='idle') stL.textContent='listening for "Hey Sentinel"';
+  else if(st==='awake') stL.textContent='🎙 awake, say your command';
+  else if(st==='busy') stL.textContent='working on it...';
+  else stL.textContent='wake listening off';
+}
+
 function startVoicePolling(){
   if(voicePollInterval) return;
   voicePollInterval=setInterval(async function(){
+    if(document.visibilityState==='hidden') return;   // a background tab should not grab the replies
     try{
       var r=await bfetch(backend()+'/api/voice/last_response');
       if(!r.ok) return;
       var d=await r.json();
+      applyWakeUI(d.wake);
       if(d.status==='new'){
         addMsg('user',d.transcript);
         addMsg('ai',d.reply);
         speak(d.reply);
       }
-    }catch(e){ /* silent — backend may just be busy */ }
+    }catch(e){
+      /* silent: backend may just be busy */
+    }
   },1000);
 }
 
@@ -1510,42 +1637,17 @@ function stopVoicePolling(){
 }
 
 async function toggleMic(){
-  if(recording){
-    recording=false;
-    micBtn.classList.remove('rec');
-    textarea.placeholder='Ask Sentinel anything...';
-    stL.textContent='stopping mic...';
-    stopVoicePolling();
-    try{
-      await bfetch(backend()+'/api/voice/stop',{method:'POST'});
-      stL.textContent='ready';
-    }catch(e){
-      stL.textContent='mic stop error: '+e.message;
-    }
-    return;
-  }
-
-  recording=true;
-  micBtn.classList.add('rec');
-  textarea.placeholder='Listening (server-side)...';
-  stL.textContent='🎙 mic engaged — speak now';
+  var want=!wakeEnabled;
   try{
-    var r=await bfetch(backend()+'/api/voice/start',{method:'POST'});
-    if(!r.ok){
-      recording=false;
-      micBtn.classList.remove('rec');
-      textarea.placeholder='Ask Sentinel anything...';
-      stL.textContent='mic start failed: HTTP '+r.status;
-      return;
-    }
-    startVoicePolling();
+    var r=await bfetch(backend()+'/api/voice/'+(want?'start':'stop'),{method:'POST'});
+    if(!r.ok){ stL.textContent='mic toggle failed: HTTP '+r.status; return; }
+    wakeUIState='';
+    applyWakeUI({enabled:want,state:want?'loading':'off'});
   }catch(e){
-    recording=false;
-    micBtn.classList.remove('rec');
-    textarea.placeholder='Ask Sentinel anything...';
-    stL.textContent='mic start error: '+e.message;
+    stL.textContent='mic toggle error: '+e.message;
   }
 }
+startVoicePolling();
 
 function setBar(id,pct){var el=document.getElementById(id);if(!el)return;el.style.width=pct+'%';el.className='sc-f'+(pct>85?' crit':pct>70?' warn':'');}
 
@@ -1628,7 +1730,7 @@ async function checkOllama(){
   }catch(e){document.getElementById('s-ollama').textContent='offline';pulse.className='pulse err';}
 }
 
-addMsg('ai','SENTINEL UI V3 online.\n\nVoice input · File & image analysis · Screenshots\nText-to-speech · 6 themes · Live graphs\nVolume · Brightness · Bluetooth · Full system control\nAuto model routing (moondream for images)\n\nJust tell me what to do.');
+addMsg('ai','SENTINEL V2 online.\n\nVoice input · File & image analysis · Screenshots\nText-to-speech · 6 themes · Live graphs\nVolume · Brightness · Bluetooth · Full system control\nAuto model routing (moondream for images)\n\nJust tell me what to do.');
 
 async function init(){
   for(var i=0;i<5;i++){
