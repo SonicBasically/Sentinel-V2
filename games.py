@@ -67,7 +67,9 @@ def _parse_manifest(path):
     appid, name, flags = grab("appid"), grab("name"), grab("StateFlags")
     if not appid or not name:
         return None
-    return {"appid": appid, "name": name, "flags": int(flags or 0)}
+    size, updated = grab("SizeOnDisk"), grab("LastUpdated")
+    return {"appid": appid, "name": name, "flags": int(flags or 0),
+            "size": int(size or 0), "updated": int(updated or 0)}
 
 
 def _parse_binary_vdf(data):
@@ -127,10 +129,16 @@ def _norm(s):
     return " ".join(w for w in words if w not in STOPWORDS)
 
 
-def _pub(g):
+def _pub(g, favs=None, launched=None):
     out = {k: v for k, v in g.items() if k not in ("command", "_art")}
     found = find_art(g["id"])
     out["art"] = found[1] if found else None
+    if favs is None:
+        favs = _load_favs()
+    if launched is None:
+        launched = _read_launch_log()
+    out["favorite"] = g["id"] in favs
+    out["last_played"] = max(int(g.get("last_played") or 0), int(launched.get(g["id"], 0) or 0))
     return out
 
 
@@ -376,7 +384,8 @@ def scan():
                 _lp = _re.search(r'"LastPlayed"\s+"(\d+)"', open(f, encoding="utf-8", errors="ignore").read())
                 add({"id": "steam:" + m["appid"], "name": m["name"], "source": "steam",
                      "installed": bool(m["flags"] & 4), "aliases": [],
-                     "last_played": int(_lp.group(1)) if _lp else 0})
+                     "last_played": int(_lp.group(1)) if _lp else 0,
+                     "size_on_disk": m["size"], "last_updated": m["updated"]})
         for s in _shortcuts(root):
             add({"id": "shortcut:%d" % s["appid"], "name": s["name"], "source": "steam-shortcut",
                  "installed": True, "aliases": [], "_art": s["icon"]})
@@ -411,8 +420,10 @@ def get_library():
         _watcher_started = True
         refresh(force=True)
         threading.Thread(target=_watch, daemon=True).start()
+    favs = _load_favs()
+    launched = _read_launch_log()
     with _lock:
-        return [_pub(g) for g in _library]
+        return [_pub(g, favs, launched) for g in _library]
 
 
 def last_scan():
@@ -549,3 +560,28 @@ def launch(game_id):
     _mark_launched(game_id)
     note = "" if game.get("installed", True) else " (not fully installed, Steam may ask to finish installing)"
     return {"ok": True, "message": "Launching %s%s" % (game["name"], note), "game": game["name"]}
+
+
+# ── FAVOURITES ──────────────────────────────────────────────────────
+# Stored as a JSON list of library IDs in ~/.config/sentinel/game_favorites.json.
+FAV_FILE = Path(os.path.expanduser("~/.config/sentinel/game_favorites.json"))
+_fav_lock = threading.Lock()
+
+def _load_favs():
+    try:
+        return set(str(x) for x in json.loads(FAV_FILE.read_text()))
+    except (OSError, ValueError, TypeError):
+        return set()
+
+def set_favorite(game_id, on):
+    with _fav_lock:
+        favs = _load_favs()
+        if on:
+            favs.add(game_id)
+        else:
+            favs.discard(game_id)
+        FAV_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = FAV_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sorted(favs)))
+        tmp.replace(FAV_FILE)
+    return bool(on)

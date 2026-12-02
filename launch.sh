@@ -17,6 +17,22 @@ else
   echo "  WARNING: Tailscale IPv4 unavailable; services will use localhost only."
 fi
 
+# If the systemd user units are enabled, they own the backend and UI.
+# Restart them instead of killing them and starting a second server.py without their environment.
+if systemctl --user is-enabled --quiet sentinel-backend 2>/dev/null; then
+  echo "  Using systemd units (sentinel-backend, sentinel-ui)..."
+  systemctl --user restart sentinel-backend sentinel-ui
+  echo -n "        Waiting for backend"
+  for i in $(seq 1 60); do
+    sleep 1
+    if curl -s http://localhost:8765/ > /dev/null 2>&1; then echo " ready!"; break; fi
+    echo -n "."
+  done
+  cd "$SCRIPT_DIR/sentinal_electron" && ./node_modules/.bin/electron . &
+  wait
+  exit 0
+fi
+
 # Kill everything that might conflict
 echo "  [0/4] Clearing ports and processes..."
 # If Ollama runs as the systemd unit, leave it alone: it is root-owned, and its bind address

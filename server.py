@@ -1195,6 +1195,16 @@ def games_launch(req: GameLaunchReq):
         raise HTTPException(404, res.get("error", "Launch failed"))
     return res
 
+class GameFavReq(BaseModel):
+    id: str
+    favorite: bool
+
+@app.post("/games/favorite", dependencies=[Depends(verify_key)])
+def games_favorite(req: GameFavReq):
+    if not any(g["id"] == req.id for g in game_lib.get_library()):
+        raise HTTPException(404, "Unknown game")
+    return {"ok": True, "id": req.id, "favorite": game_lib.set_favorite(req.id, req.favorite)}
+
 # ── MEDIA PLAYER ──
 # Library, streaming (short-lived tokens), now-playing via playerctl, and playlists live in media.py.
 import media as media_lib
@@ -1416,6 +1426,8 @@ def get_vosk_model():
 voice_conversation_history = []
 cmd_gen = 0              # bumps for every voice command, so a waiting follow-up can tell something newer took over
 listen_request = False   # set after Sentinel asks a question: the mic opens without "Hey Sentinel"
+keybind_request = False            # the bound key was released: listen for one command (checked by the capture loop)
+oneshot_mode = False               # the mic was opened by the key while wake listening is off: close it after the command
 pending_choice = None    # {"choices": [...], "until": t} after "Which one did you mean: A, B?"
 
 VOICE_HANDOFF = os.environ.get("SENTINEL_VOICE_HANDOFF", "1") != "0"   # 0 = answer spoken requests in the backend (old way)
@@ -1508,6 +1520,14 @@ async def _open_followup(item, gen):
             listen_request = False
             if wake_state == "busy":
                 wake_state = "idle"
+            if oneshot_mode and wake_state == "idle":
+                _end_oneshot()    # the question's answer window is over: close the mic the key opened
+
+def _end_oneshot():
+    # Closes a mic that a keybind opened for one command. The capture loop notices within 0.5s.
+    global oneshot_mode, mic_active
+    oneshot_mode = False
+    mic_active = False
 
 async def _run_wake_command(text: str):
     global wake_state, cmd_gen
@@ -1522,12 +1542,14 @@ async def _run_wake_command(text: str):
             _spawn(_open_followup(item, gen))   # stays "busy" until the mic opens or it gives up
         elif wake_state == "busy":
             wake_state = "idle"   # command finished: back to waiting for "Hey Sentinel"
+            if oneshot_mode:
+                _end_oneshot()    # the key opened the mic for this one command: close it again
 
 async def continuous_mic_capture():
     # Wake-phrase loop. The mic stays open while wake listening is on, but nothing is acted on until
     # "Hey Sentinel" is heard:  idle -> (phrase) -> awake -> (command) -> busy -> (done) -> idle.
     # awake also falls back to idle after wake_lib.WAKE_TIMEOUT seconds without speech.
-    global mic_active, wake_state, listen_request
+    global mic_active, wake_state, listen_request, keybind_request
     loop = asyncio.get_running_loop()
     audio_q = asyncio.Queue()
     vosk_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentinel-vosk")
@@ -1586,13 +1608,28 @@ async def continuous_mic_capture():
             wake_state = "idle"
             print("[Voice Stack] Microphone on. Say 'Hey Sentinel'.")
             while mic_active:
+                _duck_sync()
                 try:
                     data = await asyncio.wait_for(audio_q.get(), timeout=0.5)
                 except asyncio.TimeoutError:
                     data = None
+                if keybind_request:
+                    # The bound key was released: same as hearing "Hey Sentinel", without the phrase
+                    keybind_request = False
+                    if wake_state == "idle":
+                        wake_state = "awake"
+                        wake_deadline = time.monotonic() + 30    # do not expire while the acknowledgement plays
+                        await loop.run_in_executor(None, wake_lib.acknowledge)   # the same beep and spoken "Yes?" as the wake phrase
+                        while not audio_q.empty():               # drop what the speaker fed back into the mic
+                            audio_q.get_nowait()
+                        await loop.run_in_executor(vosk_pool, recognizer.Reset)
+                        wake_deadline = time.monotonic() + wake_lib.WAKE_TIMEOUT
+                        print("[Keybind] Listening for one command.")
                 if wake_state == "awake" and time.monotonic() > wake_deadline:
                     print("[Wake] No command heard, back to listening for the phrase.")
                     wake_state = "idle"
+                    if oneshot_mode:
+                        break                                    # the key opened the mic only for this: close it
                 if listen_request and wake_state == "busy":
                     listen_request = False                   # Sentinel asked a question: listen for the answer
                     await loop.run_in_executor(None, wake_lib.chime)
@@ -1677,6 +1714,7 @@ async def continuous_mic_capture():
     except Exception as e:
         print(f"[Voice Stack Error]: {e}")
     finally:
+        _duck_restore()
         mic_active = False
         wake_state = "idle"
         vosk_pool.shutdown(wait=False, cancel_futures=True)
@@ -1738,10 +1776,248 @@ async def voice_question(req: VoiceQuestionReq):
     print("[Wake] The answer was a question, the mic will open for the reply.")
     return {"followup": True}
 
+# ── KEYBIND: a key chosen in Settings opens the mic for one command when it is released ──
+# Any key the keyboard reports can be bound (F-keys, macro keys, numpad, modifiers, punctuation).
+# Letters, top-row numbers and Space are refused. Settings captures the next key pressed on the
+# system (pynput, X11), so it works while Sentinel is in the background. Keys are identified by a token:
+# "key:<name>" for special keys, "vk:<code>" for the rest. Settings are kept in ~/.config/sentinel/settings.json.
+SETTINGS_FILE = Path.home() / ".config" / "sentinel" / "settings.json"
+_bound_token = None      # token of the bound key, or None
+_bound_label = None      # what Settings shows for it, e.g. "F9" or "Numpad 5"
+_key_listener = None
+_main_loop = None        # the asyncio loop the server runs on; the key listener hands work to it
+_capture_fut = None      # set while Settings waits for the next key press to bind
+
+_NUMPAD_NAMES = {0xffae: "Numpad .", 0xffab: "Numpad +", 0xffad: "Numpad -", 0xffaa: "Numpad *",
+                 0xffaf: "Numpad /", 0xff8d: "Numpad Enter", 0xffbd: "Numpad ="}
+
+def _key_token(key):
+    from pynput import keyboard
+    if isinstance(key, keyboard.Key):
+        return "key:" + key.name
+    if getattr(key, "vk", None) is not None:
+        return "vk:%d" % key.vk
+    return "ch:" + str(getattr(key, "char", "") or "")
+
+def _describe_key(key):
+    """(label, error). error is set when this key may not be bound."""
+    from pynput import keyboard
+    if isinstance(key, keyboard.Key):
+        if key == keyboard.Key.space:
+            return None, "Space can't be bound."
+        name = key.name
+        if name[:1] == "f" and name[1:].isdigit():
+            return name.upper(), None
+        return name.replace("_", " ").title(), None
+    vk = getattr(key, "vk", None)
+    ch = getattr(key, "char", None)
+    if vk is not None and 0xffb0 <= vk <= 0xffb9:
+        return "Numpad %d" % (vk - 0xffb0), None
+    if vk is not None and vk in _NUMPAD_NAMES:
+        return _NUMPAD_NAMES[vk], None
+    if (vk is not None and (0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5a or 0x61 <= vk <= 0x7a)) or (ch and ch.isalnum()):
+        return None, "Letters and top-row numbers can't be bound."
+    if ch and ch.strip():
+        return ch.upper(), None
+    return "Key %s" % vk, None
+
+# ── DUCKING: turn the speakers down while Sentinel is listening for a command ──
+# While wake_state is "awake" the default output is lowered by duck_percent (default 45) so the mic
+# hears the user rather than the music or other sounds. Restored when the command is taken, when the
+# window times out, or when the mic closes. Set in Settings (0 turns it off). Stored in settings.json.
+DUCK_DEFAULT = 45
+_duck_saved = None     # output volume (percent) before ducking, or None when not ducked
+
+def _duck_percent():
+    try:
+        v = int(_load_settings().get("duck_percent", DUCK_DEFAULT))
+    except Exception:
+        v = DUCK_DEFAULT
+    return max(0, min(90, v))
+
+def _pulse_env():
+    # Same Pulse socket setup the TTS player uses, so pactl reaches the user's audio server.
+    uid = os.getuid()
+    env = {**os.environ}
+    env['XDG_RUNTIME_DIR'] = f'/run/user/{uid}'
+    env['PULSE_RUNTIME_PATH'] = f'/run/user/{uid}/pulse'
+    env['PULSE_SERVER'] = f'unix:/run/user/{uid}/pulse/native'
+    return env
+
+def _sink_volume():
+    r = subprocess.run(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], capture_output=True, text=True, timeout=3, env=_pulse_env())
+    m = re.search(r"(\d+)%", r.stdout)
+    return int(m.group(1)) if m else None
+
+def _set_sink_volume(pct):
+    subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{max(0, min(150, int(pct)))}%"],
+                   capture_output=True, timeout=3, env=_pulse_env())
+
+def _duck_restore():
+    global _duck_saved
+    if _duck_saved is None:
+        return
+    try:
+        _set_sink_volume(_duck_saved)
+    except Exception as e:
+        print(f"[Duck] restore failed: {e}")
+    _duck_saved = None
+
+def _duck_sync():
+    # Called from the mic loop, so it reacts within about half a second of the state change.
+    global _duck_saved
+    pct = _duck_percent()
+    want = wake_state == "awake" and pct > 0
+    try:
+        if want and _duck_saved is None:
+            cur = _sink_volume()
+            if cur is not None:
+                _duck_saved = cur
+                _set_sink_volume(round(cur * (100 - pct) / 100))
+                print(f"[Duck] Output {cur}% -> {round(cur * (100 - pct) / 100)}% while listening")
+        elif not want and _duck_saved is not None:
+            _duck_restore()
+    except Exception as e:
+        print(f"[Duck] {e}")
+
+def _load_settings():
+    try:
+        return json.loads(SETTINGS_FILE.read_text())
+    except Exception:
+        return {}
+
+def _save_settings(data):
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(SETTINGS_FILE)
+
+def _apply_keybind(token, label=None):
+    global _bound_token, _bound_label
+    _bound_token = token or None
+    _bound_label = (label or token) if token else None
+
+def _keybind_fire():
+    # Runs on the server's loop when the bound key is released.
+    global voice_task, mic_active, keybind_request, oneshot_mode
+    keybind_request = True
+    if mic_active:
+        return                                   # wake listening already has the mic open: it just takes one command
+    oneshot_mode = True                          # wake listening is off: the mic opens for this one command only
+    mic_active = True
+    voice_task = asyncio.create_task(continuous_mic_capture())
+    print("[Keybind] Mic opened for one command.")
+
+def _capture_done(key):
+    if _capture_fut is not None and not _capture_fut.done():
+        _capture_fut.set_result(key)
+
+def _start_key_listener():
+    global _key_listener
+    if _key_listener is not None:
+        return
+    try:
+        from pynput import keyboard
+    except Exception as e:
+        print(f"[Keybind] Keyboard listener unavailable (pynput): {e}")
+        return
+
+    def on_release(key):
+        if _capture_fut is not None:                      # Settings is waiting for a key: this is it
+            if _main_loop is not None:
+                _main_loop.call_soon_threadsafe(_capture_done, key)
+            return
+        if _bound_token and _main_loop is not None and _key_token(key) == _bound_token:
+            _main_loop.call_soon_threadsafe(_keybind_fire)
+
+    try:
+        _key_listener = keyboard.Listener(on_release=on_release)
+        _key_listener.daemon = True
+        _key_listener.start()
+        print("[Keybind] Key listener on.")
+    except Exception as e:
+        _key_listener = None
+        print(f"[Keybind] Key listener could not start: {e}")
+
+class KeybindSaveReq(BaseModel):
+    token: Optional[str] = None   # from /settings/keybind/capture; null clears the bind
+    label: Optional[str] = None
+
+@app.get("/settings", dependencies=[Depends(verify_key)])
+def get_settings():
+    try:
+        import pynput  # noqa: F401
+        available = True
+    except Exception:
+        available = False
+    return {"keybind": _bound_label, "keybind_available": available, "duck_percent": _duck_percent()}
+
+@app.post("/settings/keybind/capture", dependencies=[Depends(verify_key)])
+async def capture_keybind():
+    # Waits (up to 15s) for the next key released on the system and says what it is.
+    global _capture_fut
+    if _capture_fut is not None:
+        raise HTTPException(status_code=409, detail="Already waiting for a key.")
+    try:
+        from pynput import keyboard
+    except Exception:
+        raise HTTPException(status_code=503, detail="Keyboard listener isn't available (pynput missing).")
+    _start_key_listener()
+    if _key_listener is None:
+        raise HTTPException(status_code=503, detail="Keyboard listener couldn't start.")
+    _capture_fut = asyncio.get_running_loop().create_future()
+    try:
+        key = await asyncio.wait_for(_capture_fut, timeout=15)
+    except asyncio.TimeoutError:
+        return {"status": "timeout"}
+    finally:
+        _capture_fut = None
+    if key == keyboard.Key.esc:
+        return {"status": "cancelled"}
+    label, err = _describe_key(key)
+    if err:
+        return {"status": "blocked", "detail": err}
+    return {"status": "ok", "token": _key_token(key), "label": label}
+
+@app.post("/settings/keybind/cancel", dependencies=[Depends(verify_key)])
+def cancel_keybind_capture():
+    if _capture_fut is not None and not _capture_fut.done():
+        from pynput import keyboard
+        _capture_fut.set_result(keyboard.Key.esc)
+    return {"status": "ok"}
+
+@app.post("/settings/keybind", dependencies=[Depends(verify_key)])
+def set_keybind(req: KeybindSaveReq):
+    token = (req.token or "").strip() or None
+    if token and not token.startswith(("key:", "vk:", "ch:")):
+        raise HTTPException(status_code=400, detail="Unknown key.")
+    label = ((req.label or "").strip()[:40] or None) if token else None
+    data = _load_settings()
+    data["keybind"] = token
+    data["keybind_label"] = label
+    _save_settings(data)
+    _apply_keybind(token, label)
+    _start_key_listener()
+    return {"keybind": _bound_label}
+
+class DuckReq(BaseModel):
+    percent: int = DUCK_DEFAULT
+
+@app.post("/settings/duck", dependencies=[Depends(verify_key)])
+def set_duck(req: DuckReq):
+    data = _load_settings()
+    data["duck_percent"] = max(0, min(90, int(req.percent)))
+    _save_settings(data)
+    return {"duck_percent": data["duck_percent"]}
+
 @app.on_event("startup")
 async def _wake_autostart():
     # Wake listening is on by default. The on/off choice is saved in ~/.config/sentinel/voice.json.
-    global voice_task, mic_active
+    global voice_task, mic_active, _main_loop
+    _main_loop = asyncio.get_running_loop()
+    _saved = _load_settings()
+    _apply_keybind(_saved.get("keybind"), _saved.get("keybind_label"))   # the key chosen in Settings, if any
+    _start_key_listener()
     asyncio.get_running_loop().run_in_executor(None, wake_lib.prepare)   # builds the beep and spoken phrases (first run only)
     if wake_lib.load_enabled():
         mic_active = True

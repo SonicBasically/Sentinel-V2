@@ -203,6 +203,41 @@ body{--mode:var(--accent);}
 #ps5-name{font-size:24px;font-weight:700;color:var(--text);letter-spacing:.02em;}
 #ps5-meta{font-size:11px;letter-spacing:.14em;color:var(--text2);margin-top:6px;}
 #ps5-hint{position:relative;z-index:1;text-align:center;font-size:10px;letter-spacing:.2em;color:var(--text2);padding:12px 20px calc(14px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);}
+#gdet{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(3,5,10,.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+#gdet.show{display:flex;animation:gdetFade .3s ease-out both;}
+#gdet.show .gdet-card{animation:gdetIn .38s cubic-bezier(.2,.8,.2,1) .05s both;}
+@keyframes gdetFade{from{opacity:0;}to{opacity:1;}}
+@keyframes gdetIn{from{opacity:0;transform:translateY(14px) scale(.97);}to{opacity:1;transform:none;}}
+#gdet.hiding{animation:gdetOut .22s ease-in both;}
+#gdet.hiding .gdet-card{animation:gdetCardOut .22s ease-in both;}
+@keyframes gdetOut{from{opacity:1;}to{opacity:0;}}
+@keyframes gdetCardOut{from{opacity:1;transform:none;}to{opacity:0;transform:translateY(10px) scale(.97);}}
+.gdet-card{position:relative;width:min(760px,100%);max-height:100%;overflow:auto;border-radius:16px;background:var(--bg2);border:1px solid var(--border2);box-shadow:0 30px 80px -20px rgba(0,0,0,.9);color:var(--text);font-family:var(--mono);}
+.gdet-banner{position:relative;height:340px;overflow:hidden;background:linear-gradient(135deg,hsl(var(--h),45%,22%),hsl(calc(var(--h) + 40),45%,12%));}
+.gdet-banner::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,var(--bg2) 0%,transparent 60%);pointer-events:none;}
+.gdet-banner .ltr{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:72px;font-weight:700;color:rgba(255,255,255,.35);}
+.gdet-banner img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s;}
+.gdet-banner img.in{opacity:1;}
+.gdet-banner.k-icon img{object-fit:contain;padding:18%;box-sizing:border-box;}
+.gdet-x{position:absolute;top:12px;right:12px;z-index:2;width:34px;height:34px;border-radius:50%;border:1px solid var(--border2);background:rgba(0,0,0,.45);color:var(--text);font-size:14px;cursor:pointer;}
+.gdet-x:hover{border-color:var(--accent);}
+.gdet-body{position:relative;z-index:1;padding:0 22px 22px;}
+.gdet-name{font-size:26px;font-weight:700;margin-top:-46px;letter-spacing:.02em;}
+.gdet-tag{font-size:10px;letter-spacing:.16em;color:var(--text2);margin-top:6px;}
+.gdet-row{display:flex;gap:10px;align-items:center;margin:18px 0 20px;}
+.gdet-play{flex:0 1 280px;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:15px 22px;font-family:var(--mono);font-size:15px;font-weight:700;letter-spacing:.14em;cursor:pointer;}
+.gdet-play:hover{filter:brightness(1.1);}
+.gdet-fav{width:48px;height:48px;flex:0 0 48px;border-radius:50%;border:1px solid var(--border2);background:transparent;color:var(--text2);cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.gdet-fav svg{width:20px;height:20px;}
+.gdet-fav:hover{color:var(--text);border-color:var(--accent);}
+.gdet-fav.on{color:#ff4d6d;border-color:#ff4d6d;}
+.gdet-fav.on svg{fill:currentColor;}
+.gdet-facts{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;}
+.gdet-facts div{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.gdet-facts span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--text2);}
+.gdet-facts b{font-size:16px;font-weight:600;}
+@media (max-width:640px){.gdet-banner{height:200px;}.gdet-name{font-size:20px;}}
+@media (prefers-reduced-motion:reduce){.gdet-banner img{transition:none;}#gdet.show,#gdet.show .gdet-card,#gdet.hiding,#gdet.hiding .gdet-card{animation:none;}}
 @media (prefers-reduced-motion:reduce){#ps5-track,.ps5-tile{transition:none!important;}}
 
 .panel-header{display:flex;align-items:center;justify-content:space-between;}
@@ -2372,7 +2407,7 @@ function _hue(s){var h=0;for(var i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))%36
 function _gameCard(g){
   var tag=g.source==='custom'?'LAUNCHER':(g.source==='steam-shortcut'?'SHORTCUT':'STEAM');
   var art='<div class="game-art'+(g.art?' k-'+g.art:'')+'" style="--h:'+_hue(g.name)+'"'+(g.art?' data-art-id="'+_escHtml(g.id)+'"':'')+'><span class="ltr">'+_escHtml(g.name.charAt(0).toUpperCase())+'</span></div>';
-  return '<div class="game-card'+(g.installed?'':' off')+'" data-id="'+_escHtml(g.id)+'" onclick="launchGame(this.dataset.id)">'+art
+  return '<div class="game-card'+(g.installed?'':' off')+'" data-id="'+_escHtml(g.id)+'" onclick="openGameDetail(this.dataset.id)">'+art
     +'<div class="game-foot"><div class="game-name">'+_escHtml(g.name)+'</div>'
     +'<div class="game-tag">'+tag+(g.installed?'':' · NOT INSTALLED')+'</div></div></div>';
 }
@@ -2453,6 +2488,73 @@ function _ps5Move(d){
   if(n!==_ps5.idx){_ps5.idx=n;_ps5Pos();}
 }
 function _ps5Launch(){var g=_ps5.list[_ps5.idx];if(g)launchGame(g.id);}
+var _gdet={open:false,id:null};
+function _gdetEl(id){return document.getElementById(id);}
+function _srcTag(g){return g.source==='custom'?'LAUNCHER':(g.source==='steam-shortcut'?'SHORTCUT':'STEAM');}
+function _fmtBytes(n){
+  if(!n)return '—';
+  var u=['B','KB','MB','GB','TB'],i=0;
+  while(n>=1024&&i<u.length-1){n/=1024;i++;}
+  return (i>=3||n>=10?n.toFixed(i>=3?1:0):n.toFixed(1))+' '+u[i];
+}
+function _fmtDate(t){
+  if(!t)return '—';
+  return new Date(t*1000).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+}
+function _gdetFav(on){
+  var b=_gdetEl('gdet-fav');if(!b)return;
+  b.classList.toggle('on',on);
+  b.setAttribute('aria-pressed',on?'true':'false');
+  b.title=on?'Remove from favourites':'Add to favourites';
+  b.setAttribute('aria-label',b.title);
+}
+async function openGameDetail(id){
+  try{await loadGames();}catch(e){}
+  var g=_gamesCache.filter(function(x){return x.id===id;})[0];
+  if(!g)return;
+  _gdet.open=true;_gdet.id=id;
+  var ban=_gdetEl('gdet-banner');
+  ban.className='gdet-banner'+(g.art?' k-'+g.art:'');
+  ban.style.setProperty('--h',_hue(g.name));
+  ban.innerHTML='<span class="ltr">'+_escHtml(g.name.charAt(0).toUpperCase())+'</span>';
+  if(g.art){ban.setAttribute('data-art-id',g.id);loadArt(ban);}else ban.removeAttribute('data-art-id');
+  _gdetEl('gdet-name').textContent=g.name;
+  _gdetEl('gdet-tag').textContent=_srcTag(g)+(g.installed?'':' · NOT INSTALLED');
+  _gdetEl('gdet-size').textContent=_fmtBytes(g.size_on_disk);
+  _gdetEl('gdet-updated').textContent=_fmtDate(g.last_updated);
+  _gdetEl('gdet-played').textContent=g.last_played?_fmtDate(g.last_played):'Never';
+  _gdetEl('gdet-src').textContent=_srcTag(g);
+  _gdetFav(!!g.favorite);
+  clearTimeout(_gdet.t);
+  var d=_gdetEl('gdet');d.classList.remove('hiding');d.classList.add('show');d.setAttribute('aria-hidden','false');
+  _gdetEl('gdet-play').focus();
+}
+function closeGameDetail(){
+  _gdet.open=false;
+  var d=_gdetEl('gdet');if(!d||!d.classList.contains('show'))return;
+  d.classList.add('hiding');d.setAttribute('aria-hidden','true');
+  clearTimeout(_gdet.t);
+  _gdet.t=setTimeout(function(){d.classList.remove('show','hiding');},220);
+}
+function _gdetPlay(){var id=_gdet.id;closeGameDetail();if(id)launchGame(id);}
+async function _gdetToggleFav(){
+  var id=_gdet.id,g=_gamesCache.filter(function(x){return x.id===id;})[0];
+  if(!g)return;
+  var want=!g.favorite;
+  g.favorite=want;_gdetFav(want);
+  try{
+    var r=await bfetch(backend()+'/games/favorite',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,favorite:want})});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+  }catch(e){
+    g.favorite=!want;_gdetFav(!want);
+    addResult('Favourite '+g.name,'Could not save that. Try again.',false);
+  }
+}
+window.addEventListener('keydown',function(e){
+  if(!_gdet.open)return;
+  e.stopPropagation();
+  if(e.key==='Escape'){e.preventDefault();closeGameDetail();}
+},true);
 function closeGames(){
   _ps5.open=false;
   var ps=_ps5El('ps5');ps.classList.remove('show');ps.setAttribute('aria-hidden','true');
@@ -2466,6 +2568,15 @@ async function _ps5Rescan(){
 async function showGames(){
   _ps5.open=true;_ps5.q='';_ps5.idx=0;_ps5El('ps5-q').value='';
   var ps=_ps5El('ps5');ps.classList.add('show');ps.setAttribute('aria-hidden','false');
+  if(!_ps5.bound){
+    _ps5.bound=true;
+    _ps5El('ps5-track').addEventListener('click',function(e){
+      var t=e.target.closest?e.target.closest('.ps5-tile'):null;if(!t)return;
+      var i=+t.getAttribute('data-i'),g=_ps5.list[i];if(!g)return;
+      if(i!==_ps5.idx){_ps5.idx=i;_ps5Pos();}
+      openGameDetail(g.id);
+    });
+  }
   _ps5El('ps5-track').innerHTML='';_ps5El('ps5-count').textContent='';
   _ps5El('ps5-name').textContent='Scanning library…';_ps5El('ps5-meta').textContent='';
   try{await loadGames(true);}
@@ -4580,8 +4691,28 @@ setTimeout(function(){ if(hasKey()){ loadLib(); pollDesk(); } },1200);
 <div id="ps5-top"><div id="ps5-title">GAMES</div><div id="ps5-count"></div><input id="ps5-q" type="text" placeholder="Search games…" autocomplete="off" aria-label="Search games" /><button class="ps5-btn" id="ps5-rescan" type="button">RESCAN</button><button class="ps5-btn" id="ps5-close" type="button" aria-label="Close games">✕</button></div>
 <div id="ps5-stage"><div id="ps5-track"></div></div>
 <div id="ps5-info"><div id="ps5-name"></div><div id="ps5-meta"></div></div>
-<div id="ps5-hint">LEFT / RIGHT CHOOSE · ENTER PLAY · / SEARCH · ESC CLOSE</div>
+<div id="ps5-hint">LEFT / RIGHT CHOOSE · CLICK DETAILS · ENTER PLAY · / SEARCH · ESC CLOSE</div>
 </div>
 
+<div id="gdet" aria-hidden="true" onclick="if(event.target===this)closeGameDetail()">
+<div class="gdet-card" role="dialog" aria-modal="true" aria-labelledby="gdet-name">
+<div id="gdet-banner" class="gdet-banner"></div>
+<button class="gdet-x" type="button" aria-label="Close" onclick="closeGameDetail()">✕</button>
+<div class="gdet-body">
+<div id="gdet-name" class="gdet-name"></div>
+<div id="gdet-tag" class="gdet-tag"></div>
+<div class="gdet-row">
+<button id="gdet-play" class="gdet-play" type="button" onclick="_gdetPlay()">▶ PLAY</button>
+<button id="gdet-fav" class="gdet-fav" type="button" aria-pressed="false" onclick="_gdetToggleFav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></button>
+</div>
+<div class="gdet-facts">
+<div><span>Size on disk</span><b id="gdet-size">—</b></div>
+<div><span>Last updated</span><b id="gdet-updated">—</b></div>
+<div><span>Last played</span><b id="gdet-played">—</b></div>
+<div><span>Source</span><b id="gdet-src">—</b></div>
+</div>
+</div>
+</div>
+</div>
 </body>
 </html>
