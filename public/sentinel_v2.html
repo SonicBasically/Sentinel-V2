@@ -289,6 +289,35 @@ body{--mode:var(--accent);}
 #file-chip.show{display:flex;}
 #file-chip .fname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
 #file-chip .rm{cursor:pointer;color:var(--text3);}#file-chip .rm:hover{color:var(--text);}
+/* ── VIRUS SCANNER ── */
+.scan-ov{position:fixed;inset:0;z-index:910;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,3,10,0.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+.scan-panel{width:min(640px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--bg1);border:1px solid var(--border2);border-radius:12px;color:var(--text);font-family:var(--mono);font-size:12px;overflow:hidden;}
+.scan-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border2);}
+.scan-title{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
+.scan-x{background:none;border:none;color:var(--text3);font-size:20px;cursor:pointer;line-height:1;padding:0 4px;}
+.scan-x:hover{color:var(--text);}
+.scan-body{padding:14px 16px;overflow:auto;display:flex;flex-direction:column;gap:12px;}
+.scan-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.scan-in{flex:1;min-width:180px;background:var(--bg2);border:1px solid var(--border2);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:7px 9px;}
+.scan-btn{font-family:var(--mono);font-size:11px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--text2);padding:6px 10px;cursor:pointer;}
+.scan-btn:hover{color:var(--text);border-color:#3a3a3a;}
+.scan-btn.primary,.scan-btn.active{color:var(--accent);border-color:var(--accent2);}
+.scan-btn:disabled{opacity:.5;cursor:default;}
+.scan-sec{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--text3);margin-top:4px;}
+.scan-card{border:1px solid var(--border2);border-left-width:3px;border-radius:8px;padding:10px 12px;background:var(--bg2);display:flex;flex-direction:column;gap:6px;color:var(--text2);}
+.scan-card.clean{border-left-color:var(--green);}
+.scan-card.flagged{border-left-color:var(--red);}
+.scan-card.incomplete,.scan-card.error,.scan-card.failed{border-left-color:var(--yellow);}
+.scan-card.quarantined{border-left-color:var(--blue);}
+.scan-verdict{font-weight:700;letter-spacing:.04em;color:var(--text);}
+.scan-meta{color:var(--text3);word-break:break-all;}
+.scan-list{display:flex;flex-direction:column;max-height:180px;overflow:auto;}
+.scan-item{color:var(--text2);padding:4px 0;border-bottom:1px solid var(--border);word-break:break-all;}
+.scan-err{color:var(--red);}
+#scan-warn{display:none;flex-direction:column;gap:6px;margin-top:6px;padding:8px 10px;border:1px solid var(--red);border-radius:6px;background:#140a0a;font-family:var(--mono);font-size:11px;color:var(--text2);}
+#scan-warn.show{display:flex;}
+#scan-warn .scan-btn{font-size:11px;}
+
 #input-row{display:flex;gap:7px;align-items:flex-end;}
 #textarea{flex:1;background:var(--bg2);border:1px solid var(--border2);border-radius:10px;padding:9px 13px;font-size:13px;font-family:var(--sans);color:var(--text);resize:none;min-height:40px;max-height:120px;line-height:1.5;outline:none;transition:border-color 0.15s;}
 #textarea:focus{border-color:#2e2e2e;}
@@ -818,7 +847,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
   <div class="sc"><div class="sc-l">Ollama</div><div class="sc-v" id="s-ollama">—</div></div>
   <div class="sc sc-click" onclick="showDevices()" title="Show all tailnet devices"><div class="sc-l">Devices</div><div class="sc-v" id="s-devices">—</div></div>
 </div>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3 8l4 -16l3 8h4"/></symbol><symbol id="i-brain" viewBox="0 0 24 24"><path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8"/> <path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8"/> <path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5"/> <path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0"/> <path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5"/> <path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/> <path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></symbol><symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/> <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><path d="M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -12"/> <path d="M9 9h6v6h-6l0 -6"/> <path d="M3 10h2"/> <path d="M3 14h2"/> <path d="M10 3v2"/> <path d="M14 3v2"/> <path d="M21 10h-2"/> <path d="M21 14h-2"/> <path d="M14 21v-2"/> <path d="M10 21v-2"/></symbol><symbol id="i-database" viewBox="0 0 24 24"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/> <path d="M4 6v6a8 3 0 0 0 16 0v-6"/> <path d="M4 12v6a8 3 0 0 0 16 0v-6"/></symbol><symbol id="i-device-desktop" viewBox="0 0 24 24"><path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10"/> <path d="M7 20h10"/> <path d="M9 16v4"/> <path d="M15 16v4"/></symbol><symbol id="i-device-gamepad-2" viewBox="0 0 24 24"><path d="M12 5h3.5a5 5 0 0 1 0 10h-5.5l-4.015 4.227a2.3 2.3 0 0 1 -3.923 -2.035l1.634 -8.173a5 5 0 0 1 4.904 -4.019h3.4"/> <path d="M14 15l4.07 4.284a2.3 2.3 0 0 0 3.925 -2.023l-1.6 -8.232"/> <path d="M8 9v2"/> <path d="M7 10h2"/> <path d="M14 10h2"/></symbol><symbol id="i-devices" viewBox="0 0 24 24"><path d="M13 9a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-10"/> <path d="M18 8v-3a1 1 0 0 0 -1 -1h-13a1 1 0 0 0 -1 1v12a1 1 0 0 0 1 1h9"/> <path d="M16 9h2"/></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/> <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2"/> <path d="M9 9l1 0"/> <path d="M9 13l6 0"/> <path d="M9 17l6 0"/></symbol><symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M7 8l0 8"/> <path d="M9 18h6a2 2 0 0 0 2 -2v-5"/> <path d="M14 14l3 -3l3 3"/></symbol><symbol id="i-memory" viewBox="0 0 24 24"><path d="M12 11v2"/> <path d="M16 11v2"/> <path d="M3 7h18a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1a1 1 0 0 0 -1 1v1a1 1 0 0 0 1 1a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-18a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1a1 1 0 0 0 1 -1v-1a1 1 0 0 0 -1 -1a1 1 0 0 1 -1 -1v-1a1 1 0 0 1 1 -1"/> <path d="M8 11v2"/> <path d="M4 17v2"/> <path d="M7 17v2"/> <path d="M10 17v2"/> <path d="M20 17v2"/> <path d="M17 17v2"/> <path d="M13 17v2"/></symbol><symbol id="i-plug-connected" viewBox="0 0 24 24"><path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5"/> <path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5"/> <path d="M3 21l2.5 -2.5"/> <path d="M18.5 5.5l2.5 -2.5"/> <path d="M10 11l-2 2"/> <path d="M13 14l-2 2"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></symbol><symbol id="i-volume" viewBox="0 0 24 24"><path d="M15 8a5 5 0 0 1 0 8"/> <path d="M17.7 5a9 9 0 0 1 0 14"/> <path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 18l.01 0"/> <path d="M9.172 15.172a4 4 0 0 1 5.656 0"/> <path d="M6.343 12.343a8 8 0 0 1 11.314 0"/> <path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0"/></symbol></defs></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /><path d="M9 12l2 2l4 -4" /></symbol><symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3 8l4 -16l3 8h4"/></symbol><symbol id="i-brain" viewBox="0 0 24 24"><path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8"/> <path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8"/> <path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5"/> <path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0"/> <path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5"/> <path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/> <path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></symbol><symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2"/> <path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2"/></symbol><symbol id="i-cpu" viewBox="0 0 24 24"><path d="M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -12"/> <path d="M9 9h6v6h-6l0 -6"/> <path d="M3 10h2"/> <path d="M3 14h2"/> <path d="M10 3v2"/> <path d="M14 3v2"/> <path d="M21 10h-2"/> <path d="M21 14h-2"/> <path d="M14 21v-2"/> <path d="M10 21v-2"/></symbol><symbol id="i-database" viewBox="0 0 24 24"><path d="M4 6a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"/> <path d="M4 6v6a8 3 0 0 0 16 0v-6"/> <path d="M4 12v6a8 3 0 0 0 16 0v-6"/></symbol><symbol id="i-device-desktop" viewBox="0 0 24 24"><path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10"/> <path d="M7 20h10"/> <path d="M9 16v4"/> <path d="M15 16v4"/></symbol><symbol id="i-device-gamepad-2" viewBox="0 0 24 24"><path d="M12 5h3.5a5 5 0 0 1 0 10h-5.5l-4.015 4.227a2.3 2.3 0 0 1 -3.923 -2.035l1.634 -8.173a5 5 0 0 1 4.904 -4.019h3.4"/> <path d="M14 15l4.07 4.284a2.3 2.3 0 0 0 3.925 -2.023l-1.6 -8.232"/> <path d="M8 9v2"/> <path d="M7 10h2"/> <path d="M14 10h2"/></symbol><symbol id="i-devices" viewBox="0 0 24 24"><path d="M13 9a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-10"/> <path d="M18 8v-3a1 1 0 0 0 -1 -1h-13a1 1 0 0 0 -1 1v12a1 1 0 0 0 1 1h9"/> <path d="M16 9h2"/></symbol><symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 3v4a1 1 0 0 0 1 1h4"/> <path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2"/> <path d="M9 9l1 0"/> <path d="M9 13l6 0"/> <path d="M9 17l6 0"/></symbol><symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M5 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M15 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/> <path d="M7 8l0 8"/> <path d="M9 18h6a2 2 0 0 0 2 -2v-5"/> <path d="M14 14l3 -3l3 3"/></symbol><symbol id="i-memory" viewBox="0 0 24 24"><path d="M12 11v2"/> <path d="M16 11v2"/> <path d="M3 7h18a1 1 0 0 1 1 1v1a1 1 0 0 1 -1 1a1 1 0 0 0 -1 1v1a1 1 0 0 0 1 1a1 1 0 0 1 1 1v2a1 1 0 0 1 -1 1h-18a1 1 0 0 1 -1 -1v-2a1 1 0 0 1 1 -1a1 1 0 0 0 1 -1v-1a1 1 0 0 0 -1 -1a1 1 0 0 1 -1 -1v-1a1 1 0 0 1 1 -1"/> <path d="M8 11v2"/> <path d="M4 17v2"/> <path d="M7 17v2"/> <path d="M10 17v2"/> <path d="M20 17v2"/> <path d="M17 17v2"/> <path d="M13 17v2"/></symbol><symbol id="i-plug-connected" viewBox="0 0 24 24"><path d="M7 12l5 5l-1.5 1.5a3.536 3.536 0 1 1 -5 -5l1.5 -1.5"/> <path d="M17 12l-5 -5l1.5 -1.5a3.536 3.536 0 1 1 5 5l-1.5 1.5"/> <path d="M3 21l2.5 -2.5"/> <path d="M18.5 5.5l2.5 -2.5"/> <path d="M10 11l-2 2"/> <path d="M13 14l-2 2"/></symbol><symbol id="i-settings" viewBox="0 0 24 24"><path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065"/> <path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0"/></symbol><symbol id="i-volume" viewBox="0 0 24 24"><path d="M15 8a5 5 0 0 1 0 8"/> <path d="M17.7 5a9 9 0 0 1 0 14"/> <path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5"/></symbol><symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 18l.01 0"/> <path d="M9.172 15.172a4 4 0 0 1 5.656 0"/> <path d="M6.343 12.343a8 8 0 0 1 11.314 0"/> <path d="M3.515 9.515c4.686 -4.687 12.284 -4.687 17 0"/></symbol></defs></svg>
 <div id="main">
   <aside id="chathist" aria-label="Saved chats">
     <div id="ch-top">
@@ -854,6 +883,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
         <button class="sb-btn" onclick="qcmd('gpu')" data-kw="nvidia graphics vram"><span class="ic"><svg class="ico"><use href="#i-device-desktop"/></svg></span>GPU status</button>
         <button class="sb-btn" onclick="qcmd('services')" data-kw="systemctl daemon units"><span class="ic"><svg class="ico"><use href="#i-settings"/></svg></span>Services</button>
         <button class="sb-btn" onclick="qcmd('logs')" data-kw="journal journalctl errors"><span class="ic"><svg class="ico"><use href="#i-file-text"/></svg></span>Logs</button>
+        <button class="sb-btn" onclick="openScanner()" data-kw="virus scan malware antivirus quarantine clamav"><span class="ic"><svg class="ico"><use href="#i-shield-check"/></svg></span>Virus scanner</button>
         </div>
         <div class="sb-grp g-net"><div class="sb-sec">Network</div>
         <button class="sb-btn" onclick="qcmd('network')" data-kw="ip wifi ethernet connection"><span class="ic"><svg class="ico"><use href="#i-wifi"/></svg></span>Network</button>
@@ -917,6 +947,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
     </div>
     <div id="inputbar">
       <div id="file-chip"><span>📎</span><span class="fname" id="chip-name"></span><span class="rm" onclick="clearFile()">✕</span></div>
+      <div id="scan-warn"></div>
       <div id="input-row">
         <button class="ibt" onclick="document.getElementById('fileIn').click()">📎</button>
         <input type="file" id="fileIn" style="display:none" onchange="onFile(this)" />
@@ -3447,6 +3478,10 @@ async function send(voiceText){
   var att=voice?null:attached;
   var text=voice?voiceText.trim():textarea.value.trim();
   if(!text&&!att) return;
+  if(att&&!(att.scan&&att.scan.status==='done'&&(att.scan.verdict==='clean'||att.scan.allowed))){
+    addMsg('ai',att.scan&&att.scan.status==='done'?'That file was not confirmed clean. Remove it from the chat, or choose Attach anyway.':'Still scanning that file. Try again in a moment.');
+    return;
+  }
   _geminiOnce=false;
   if(!voice){var gm=text.match(/^(?:ask\s+gemini\s*[:,]?\s*|gemini\s*:\s*)([\s\S]+)/i);if(gm){text=gm[1].trim();_geminiOnce=true;}}
   if(!att&&text&&await tryTextCommand(text,voice)) return;
@@ -3645,16 +3680,247 @@ function onFile(input){
   var isImage=file.type&&file.type.startsWith('image/')||/\.(png|jpg|jpeg|gif|webp|bmp)$/i.test(file.name);
   var isText=file.type&&file.type.startsWith('text')||/\.(py|js|ts|sh|md|txt|json|yaml|yml|toml|cfg|conf|log|csv|xml|html|css|rs|go|c|cpp|h|java)$/i.test(file.name);
   reader.onload=function(e){
-    attached={name:file.name,content:e.target.result,isImage:isImage,mimeType:file.type||'image/png'};
+    attached={name:file.name,content:e.target.result,isImage:isImage,mimeType:file.type||'image/png',file:file,scan:null};
     document.getElementById('chip-name').textContent=file.name;
     document.getElementById('file-chip').classList.add('show');
+    scanAttached(attached);
   };
   if(isImage||!isText) reader.readAsDataURL(file);
   else reader.readAsText(file);
   if(input.value!==undefined) input.value='';
 }
 
-function clearFile(){attached=null;document.getElementById('file-chip').classList.remove('show');}
+function clearFile(){attached=null;document.getElementById('file-chip').classList.remove('show');renderScanWarn();}
+
+// ── VIRUS SCANNER ──
+// Its own window. Talks to /security/* (security_scan.py). Attached files are scanned before they reach the chat.
+var _scanHere=/(^|[?&])stats=peer(&|$)/.test(window.location.search)?'peer':'local';
+var _scanMachine=_scanHere, _scanNames={local:'Papa-s',peer:'MemEx'}, _scanOv=null, _scanData={status:null,quarantine:null,history:null};
+var _scanResult=null, _scanBusy='', _scanErr='', _scanLoadErr='', _scanPathDraft='';
+function scEl(tag,cls,text){var el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
+function scanErrText(r){return r.json().then(function(d){return d.detail||('Scanner returned '+r.status);},function(){return 'Scanner returned '+r.status;});}
+function scanCall(method,path,body){
+  var opts={method:method,headers:{}};
+  if(body!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
+  return bfetch(backend()+path,opts).then(function(r){
+    if(!r.ok) return scanErrText(r).then(function(m){throw new Error(m);});
+    return r.json();
+  });
+}
+function scanMachineName(m){return _scanNames[m]||(m==='peer'?'MemEx':'Papa-s');}
+function scanTabLabel(m){return scanMachineName(m)+(m===_scanHere?' (this computer)':'');}
+function scanNamesLoad(){
+  ['local','peer'].forEach(function(m){
+    scanCall('GET','/security/status?machine='+m).then(function(d){
+      if(d&&d.machine){ _scanNames[m]=d.machine; renderScanner(); }
+    }).catch(function(){});
+  });
+}
+function scanVerdictLabel(v){return {clean:'Clean',flagged:'Threat found',incomplete:'Not fully scanned',error:'Scan did not finish',failed:'Not scanned',quarantined:'Moved to quarantine'}[v]||v;}
+function scanLoad(){
+  var m=_scanMachine;
+  return Promise.all([
+    scanCall('GET','/security/status?machine='+m),
+    scanCall('GET','/security/quarantine?machine='+m),
+    scanCall('GET','/security/history?machine='+m)
+  ]).then(function(res){
+    _scanData={status:res[0],quarantine:res[1],history:res[2]};
+    _scanLoadErr='';
+  }).catch(function(e){
+    _scanData={status:null,quarantine:null,history:null};
+    _scanLoadErr=e.message||'Could not reach the scanner.';
+  }).then(renderScanner);
+}
+function openScanner(){
+  if(_scanOv) return;
+  _scanOv=scEl('div','scan-ov'); _scanOv.id='scanOv';
+  _scanOv.addEventListener('click',function(e){ if(e.target===_scanOv) closeScanner(); });
+  var pn=scEl('div','scan-panel');
+  pn.setAttribute('role','dialog'); pn.setAttribute('aria-modal','true'); pn.setAttribute('aria-label','Virus scanner');
+  var head=scEl('div','scan-head'); head.appendChild(scEl('div','scan-title','Virus scanner'));
+  var x=scEl('button','scan-x','×'); x.setAttribute('aria-label','Close virus scanner'); x.onclick=closeScanner;
+  head.appendChild(x); pn.appendChild(head);
+  pn.appendChild(scEl('div','scan-body'));
+  var fi=scEl('input'); fi.type='file'; fi.id='scanFileIn'; fi.style.display='none';
+  fi.onchange=function(){ var f=fi.files&&fi.files[0]; fi.value=''; scanUploadNow(f); };
+  pn.appendChild(fi);
+  _scanOv.appendChild(pn); document.body.appendChild(_scanOv);
+  window.addEventListener('keydown',_scanKey);
+  x.focus();
+  renderScanner();
+  scanLoad();
+  scanNamesLoad();
+}
+function closeScanner(){
+  if(!_scanOv) return;
+  window.removeEventListener('keydown',_scanKey);
+  if(_scanOv.parentNode) _scanOv.parentNode.removeChild(_scanOv);
+  _scanOv=null;
+}
+function _scanKey(e){ if(e.key==='Escape') closeScanner(); }
+function renderScanner(){
+  if(!_scanOv) return;
+  var body=_scanOv.querySelector('.scan-body');
+  if(!body) return;
+  body.innerHTML='';
+  var tabs=scEl('div','scan-row');
+  [['local'],['peer']].forEach(function(t){
+    var b=scEl('button','scan-btn'+(t[0]===_scanMachine?' active':''),scanTabLabel(t[0]));
+    b.onclick=function(){ if(_scanMachine!==t[0]){ _scanMachine=t[0]; _scanResult=null; _scanErr=''; scanLoad(); } };
+    tabs.appendChild(b);
+  });
+  body.appendChild(tabs);
+  if(_scanLoadErr) body.appendChild(scEl('div','scan-err',_scanLoadErr));
+  if(_scanErr) body.appendChild(scEl('div','scan-err',_scanErr));
+  var st=_scanData.status;
+  if(st){
+    var db=st.database||{};
+    var age=db.age_days;
+    var line='Virus database updated: '+(db.updated||'unknown')+(age!=null?' ('+age+' days ago)':'');
+    if(!st.scanner_ready) line+='  ·  ClamAV is not installed on that computer';
+    body.appendChild(scEl('div',(age!=null&&age>7)||!st.scanner_ready?'scan-err':'scan-meta',line));
+  }
+  body.appendChild(scEl('div','scan-sec','Scan a file on '+scanMachineName(_scanMachine)));
+  var row=scEl('div','scan-row');
+  var inp=scEl('input','scan-in'); inp.type='text';
+  inp.placeholder='Full path to a file, e.g. /home/thomasgomez/Downloads/file.zip';
+  inp.setAttribute('aria-label','File path to scan');
+  inp.value=_scanPathDraft;
+  inp.addEventListener('input',function(){ _scanPathDraft=inp.value; });
+  var go=scEl('button','scan-btn primary',_scanBusy==='path'?'Scanning…':'Scan path');
+  go.disabled=!!_scanBusy; go.onclick=scanPathNow;
+  row.appendChild(inp); row.appendChild(go);
+  body.appendChild(row);
+  var up=scEl('button','scan-btn',_scanBusy==='upload'?'Scanning…':'Upload a file to scan on '+scanMachineName(_scanMachine));
+  up.disabled=!!_scanBusy;
+  up.onclick=function(){ var fi=document.getElementById('scanFileIn'); if(fi) fi.click(); };
+  body.appendChild(up);
+  if(_scanResult) body.appendChild(scanCardEl(_scanResult));
+  var q=_scanData.quarantine;
+  body.appendChild(scEl('div','scan-sec','Quarantine'+(q&&q.items?' ('+q.items.length+')':'')));
+  var qrow=scEl('div','scan-row');
+  var openb=scEl('button','scan-btn primary','Open quarantine folder');
+  openb.onclick=function(){ openQuarantineFolder(); };
+  qrow.appendChild(openb);
+  if(q&&q.folder) qrow.appendChild(scEl('span','scan-meta',q.folder));
+  body.appendChild(qrow);
+  if(q&&q.items&&q.items.length){
+    var ql=scEl('div','scan-list');
+    q.items.slice(0,30).forEach(function(it){
+      ql.appendChild(scEl('div','scan-item',(it.name||it.file)+'  ·  '+(it.signature||'no signature')+'  ·  '+(it.quarantined_at||'')));
+    });
+    body.appendChild(ql);
+  }
+  body.appendChild(scEl('div','scan-sec','Recent scans'));
+  var h=_scanData.history;
+  if(h&&h.items&&h.items.length){
+    var hl=scEl('div','scan-list');
+    h.items.slice(0,25).forEach(function(it){
+      hl.appendChild(scEl('div','scan-item',it.time+'  ·  '+scanVerdictLabel(it.verdict)+'  ·  '+(it.name||'')));
+    });
+    body.appendChild(hl);
+  } else {
+    body.appendChild(scEl('div','scan-meta','Nothing scanned yet.'));
+  }
+}
+function scanCardEl(d){
+  var card=scEl('div','scan-card '+d.verdict);
+  card.appendChild(scEl('div','scan-verdict',scanVerdictLabel(d.verdict)+'  ·  '+(d.name||'')));
+  if(d.message) card.appendChild(scEl('div',null,d.message));
+  if(d.signature) card.appendChild(scEl('div','scan-meta','Signature: '+d.signature));
+  if(d.path) card.appendChild(scEl('div','scan-meta',d.path+(d.machine?'  ·  '+d.machine:'')));
+  if(d.sha256) card.appendChild(scEl('div','scan-meta','SHA-256: '+d.sha256));
+  if(d.quarantined_to) card.appendChild(scEl('div','scan-meta','Copy in quarantine: '+d.quarantined_to));
+  if(d.verdict==='flagged'||d.verdict==='incomplete'){
+    var row=scEl('div','scan-row');
+    if(d.path&&d.path!=='chat attachment'&&!d.quarantined_to){
+      var mv=scEl('button','scan-btn primary','Move to quarantine');
+      mv.disabled=!!_scanBusy; mv.onclick=function(){ quarantineNow(d); };
+      row.appendChild(mv);
+    }
+    var keep=scEl('button','scan-btn','Leave it');
+    keep.onclick=function(){ _scanResult=null; renderScanner(); };
+    row.appendChild(keep);
+    card.appendChild(row);
+  }
+  return card;
+}
+function scanPathNow(){
+  var p=(_scanPathDraft||'').trim();
+  if(!p){ _scanErr='Type the full path of a file first.'; renderScanner(); return; }
+  _scanBusy='path'; _scanErr=''; renderScanner();
+  scanCall('POST','/security/scan_path',{path:p,machine:_scanMachine})
+    .then(function(d){ _scanResult=d; })
+    .catch(function(e){ _scanResult=null; _scanErr=e.message||'The scan failed.'; })
+    .then(function(){ _scanBusy=''; return scanLoad(); });
+}
+function scanUploadNow(file){
+  if(!file) return;
+  _scanBusy='upload'; _scanErr=''; renderScanner();
+  var fd=new FormData(); fd.append('file',file,file.name);
+  bfetch(backend()+'/security/scan?machine='+_scanMachine,{method:'POST',body:fd})
+    .then(function(r){ if(!r.ok) return scanErrText(r).then(function(m){throw new Error(m);}); return r.json(); })
+    .then(function(d){ _scanResult=d; })
+    .catch(function(e){ _scanResult=null; _scanErr=e.message||'The scan failed.'; })
+    .then(function(){ _scanBusy=''; return scanLoad(); });
+}
+function quarantineNow(d){
+  _scanBusy='quarantine'; _scanErr=''; renderScanner();
+  scanCall('POST','/security/quarantine',{path:d.path,signature:d.signature||'',machine:_scanMachine})
+    .then(function(res){ _scanResult=res; })
+    .catch(function(e){ _scanErr=e.message||'Could not move the file.'; })
+    .then(function(){ _scanBusy=''; return scanLoad(); });
+}
+function openQuarantineFolder(machine){
+  var m=machine||_scanMachine;
+  scanCall('POST','/security/open_quarantine',{machine:m}).catch(function(e){
+    var msg=e.message||'Could not open the quarantine folder.';
+    if(_scanOv){ _scanErr=msg; renderScanner(); } else { addMsg('ai',msg); }
+  });
+}
+// Files attached to the chat are scanned first. Anything not confirmed clean needs a choice before it can be sent.
+function scanAttached(obj){
+  obj.scan={status:'scanning'};
+  renderScanWarn();
+  var fd=new FormData(); fd.append('file',obj.file,obj.name);
+  bfetch(backend()+'/security/scan',{method:'POST',body:fd})
+    .then(function(r){ if(!r.ok) return scanErrText(r).then(function(m){throw new Error(m);}); return r.json(); })
+    .then(function(d){ obj.scan={status:'done',verdict:d.verdict,message:d.message,signature:d.signature||'',quarantined:!!d.quarantined_to,allowed:false}; })
+    .catch(function(e){ obj.scan={status:'done',verdict:'failed',message:'The scanner could not check this file ('+(e.message||'no connection')+').',quarantined:false,allowed:false}; })
+    .then(function(){ if(attached===obj) renderScanWarn(); });
+}
+function renderScanWarn(){
+  var box=document.getElementById('scan-warn');
+  var nm=document.getElementById('chip-name');
+  if(!box||!nm) return;
+  var obj=attached;
+  box.innerHTML='';
+  if(!obj||!obj.scan){ box.classList.remove('show'); return; }
+  var s=obj.scan;
+  if(s.status==='scanning'){ nm.textContent=obj.name+'  ·  scanning…'; box.classList.remove('show'); return; }
+  if(s.verdict==='clean'){ nm.textContent=obj.name+'  ·  clean'; box.classList.remove('show'); return; }
+  var label={flagged:'threat found',incomplete:'not fully scanned',error:'scan did not finish',failed:'not scanned'}[s.verdict]||'warning';
+  nm.textContent=obj.name+'  ·  '+label;
+  box.appendChild(scEl('div',null,s.message||'This file was not confirmed clean.'));
+  if(s.quarantined) box.appendChild(scEl('div','scan-meta','A copy was moved to the quarantine folder.'));
+  var row=scEl('div','scan-row');
+  var rm=scEl('button','scan-btn primary','Remove from chat');
+  rm.onclick=function(){ clearFile(); };
+  row.appendChild(rm);
+  if(s.allowed){
+    row.appendChild(scEl('span','scan-meta','Attached anyway. Sending is allowed.'));
+  } else {
+    var al=scEl('button','scan-btn','Attach anyway');
+    al.onclick=function(){ s.allowed=true; renderScanWarn(); };
+    row.appendChild(al);
+  }
+  var qb=scEl('button','scan-btn','Open quarantine folder');
+  qb.onclick=function(){ openQuarantineFolder('local'); };
+  row.appendChild(qb);
+  box.appendChild(row);
+  box.classList.add('show');
+}
+
 
 var chatEl=document.getElementById('chat'),dropEl=document.getElementById('drop-ov');
 chatEl.addEventListener('dragover',function(e){e.preventDefault();dropEl.classList.add('show');});

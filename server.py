@@ -1217,6 +1217,11 @@ import link as link_lib
 app.include_router(link_lib.make_router(verify_key))
 link_lib.start_background_sync()
 
+# ── VIRUS SCANNER ──
+# ClamAV scans, quarantine and scan history live in security_scan.py.
+import security_scan as scan_lib
+app.include_router(scan_lib.make_router(verify_key))
+
 # ── DIRECT COMMANDS (voice and chat) ──
 # Open a game or app, music controls (playerctl) and volume, run without the language model.
 import voice_commands
