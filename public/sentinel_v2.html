@@ -628,8 +628,13 @@ body.xmas #orbview::after{right:12px;background-image:url(christmas/ornament-gre
 .dash-mctl button,.dash-link{background:transparent;border:1px solid var(--border2);color:var(--text2);border-radius:8px;padding:6px 12px;cursor:pointer;font:inherit;font-size:12px;transition:color .15s,border-color .15s;}
 .dash-mctl button:hover,.dash-link:hover{color:var(--text);border-color:var(--accent2);}
 .dash-link{border-color:transparent;padding:4px 0;color:var(--accent);}
+.gseg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--border2);border-radius:999px;}
+.gseg button{background:transparent;border:0;border-radius:999px;color:var(--text2);font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;padding:4px 11px;cursor:pointer;}
+.gseg button:hover{color:var(--text);}
+.gseg button[aria-selected="true"]{background:var(--border2);color:var(--text);}
+.dash-h .gseg{margin:0 auto;}
 .dash-h{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--text3);text-transform:uppercase;display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
-.dash-games{display:flex;gap:14px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x proximity;}
+.dash-games{display:flex;flex-shrink:0;gap:14px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x proximity;}
 .dash-games .game-card{flex:0 0 220px;scroll-snap-align:start;}
 .dash-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
 .dash-card{background:var(--bg1);border:1px solid var(--border);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0;}
@@ -924,7 +929,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
 <div id="dash" aria-label="Home">
   <div class="dash-top"><div><div id="dash-time">--:--</div><div id="dash-date"></div></div><div id="dash-wx" class="dash-wx">Loading weather…</div></div>
   <div class="dash-ask"><div class="dash-orb"></div><input id="dash-q" placeholder="Ask Sentinel anything…" onkeydown="if(event.key==='Enter')dashAsk()"><button onclick="dashAsk()">Send</button></div>
-  <div class="dash-h"><span>GAMES</span><button class="dash-link" onclick="showGames()">All games</button></div>
+  <div class="dash-h"><span>GAMES</span><div class="gseg" role="tablist" aria-label="Game library"><button type="button" role="tab" data-m="main" aria-selected="true" onclick="setGamesMachine('main')">Main</button><button type="button" role="tab" data-m="memex" aria-selected="false" onclick="setGamesMachine('memex')">MemEx</button></div><button class="dash-link" onclick="showGames()">All games</button></div>
   <div id="dash-games" class="dash-games"></div>
   <div class="dash-cols">
     <div class="dash-card"><div class="dash-h"><span>NOW PLAYING</span></div><div id="dash-mt" class="dash-mt">Nothing playing</div><div id="dash-ms" class="dash-ms">Open the player to browse your music</div><div class="dash-mctl"><button onclick="dashMedia('prev')">Prev</button><button onclick="dashMedia('toggle')">Play / pause</button><button onclick="dashMedia('next')">Next</button></div><button class="dash-link" style="align-self:flex-start" onclick="dashMedia('open')">Open player</button></div>
@@ -2090,8 +2095,16 @@ function dashWeather(){
 }
 async function dashGames(){
   var box=document.getElementById('dash-games');if(!box)return;
-  try{var list=(await (await bfetch(backend()+'/dashboard/games')).json()).games;}
-  catch(e){box.innerHTML='<div class="dash-empty">Could not load games</div>';return;}
+  _gSyncSeg();
+  var m=_gMachine,list;
+  try{
+    var r=await bfetch(backend()+'/dashboard/games?machine='+m);
+    var d=await r.json().catch(function(){return {};});
+    if(!r.ok)throw new Error(d.detail||'Could not load games');
+    list=d.games;
+  }
+  catch(e){if(m===_gMachine)box.innerHTML='<div class="dash-empty">'+_escHtml(m==='memex'?'MemEx: '+e.message:'Could not load games')+'</div>';return;}
+  if(m!==_gMachine)return;
   box.innerHTML=(list||[]).slice(0,12).map(_gameCard).join('')||'<div class="dash-empty">Nothing played recently</div>';
   box.querySelectorAll('[data-art-id]').forEach(function(el){loadArt(el);});
 }
@@ -2425,10 +2438,32 @@ async function followUpLoop(model,detail,firstResults){
 
 // ── GAMES ──
 var _gamesCache=[];
+var _gMachine=(function(){try{return localStorage.getItem('sentinel_games_tab')==='memex'?'memex':'main';}catch(e){return 'main';}})();
+var _gTok=0;
+function _gSyncSeg(){
+  document.querySelectorAll('.gseg button[data-m]').forEach(function(b){
+    b.setAttribute('aria-selected',b.getAttribute('data-m')===_gMachine?'true':'false');
+  });
+}
+async function setGamesMachine(m){
+  if(m===_gMachine)return;
+  _gMachine=m;_gSyncSeg();
+  try{localStorage.setItem('sentinel_games_tab',m);}catch(e){}
+  var tok=++_gTok;
+  _gamesCache=[];
+  if(_ps5.open){_ps5.idx=0;_ps5El('ps5-track').innerHTML='';_ps5El('ps5-count').textContent='';_ps5El('ps5-name').textContent='Loading…';_ps5El('ps5-meta').textContent='';}
+  dashGames();
+  try{await loadGames();}
+  catch(e){if(tok===_gTok&&_ps5.open){_ps5El('ps5-name').textContent='Could not load games';_ps5El('ps5-meta').textContent=e.message;}return;}
+  if(tok===_gTok&&_ps5.open)_ps5Render();
+}
 async function loadGames(force){
-  if(force){try{await bfetch(backend()+'/games/rescan',{method:'POST'});}catch(e){}}
-  var r=await bfetch(backend()+'/games');
-  var d=await r.json();
+  var m=_gMachine;
+  if(force){try{await bfetch(backend()+'/games/rescan?machine='+m,{method:'POST'});}catch(e){}}
+  var r=await bfetch(backend()+'/games?machine='+m);
+  var d=await r.json().catch(function(){return {};});
+  if(!r.ok)throw new Error(d.detail||'Could not load games');
+  if(m!==_gMachine)return _gamesCache;
   _gamesCache=d.games||[];
   return _gamesCache;
 }
@@ -2478,7 +2513,7 @@ function _ps5Metrics(){var n=window.innerWidth<700;return{small:n?150:210,sel:n?
 function _ps5Filter(){var q=_ps5.q.toLowerCase();return _gamesCache.filter(function(g){return !q||g.name.toLowerCase().indexOf(q)!==-1;});}
 function _ps5Info(){
   var n=_ps5.list.length,g=_ps5.list[_ps5.idx];
-  _ps5El('ps5-count').textContent=_gamesCache.length+' in library';
+  _ps5El('ps5-count').textContent=(_gMachine==='memex'?'MemEx':'Main')+' · '+_gamesCache.length+' in library';
   if(!g){_ps5El('ps5-name').textContent=_gamesCache.length?'No games match':'No games found';_ps5El('ps5-meta').textContent='';return;}
   _ps5El('ps5-name').textContent=g.name;
   var tag=g.source==='custom'?'LAUNCHER':(g.source==='steam-shortcut'?'SHORTCUT':'STEAM');
@@ -4954,7 +4989,7 @@ setTimeout(function(){ if(hasKey()){ loadLib(); pollDesk(); } },1200);
 
 <div id="ps5" aria-hidden="true">
 <div id="ps5-bg"><img alt="" id="ps5-bgimg" /></div>
-<div id="ps5-top"><div id="ps5-title">GAMES</div><div id="ps5-count"></div><input id="ps5-q" type="text" placeholder="Search games…" autocomplete="off" aria-label="Search games" /><button class="ps5-btn" id="ps5-rescan" type="button">RESCAN</button><button class="ps5-btn" id="ps5-close" type="button" aria-label="Close games">✕</button></div>
+<div id="ps5-top"><div id="ps5-title">GAMES</div><div class="gseg" role="tablist" aria-label="Game library"><button type="button" role="tab" data-m="main" aria-selected="true" onclick="setGamesMachine('main')">Main</button><button type="button" role="tab" data-m="memex" aria-selected="false" onclick="setGamesMachine('memex')">MemEx</button></div><div id="ps5-count"></div><input id="ps5-q" type="text" placeholder="Search games…" autocomplete="off" aria-label="Search games" /><button class="ps5-btn" id="ps5-rescan" type="button">RESCAN</button><button class="ps5-btn" id="ps5-close" type="button" aria-label="Close games">✕</button></div>
 <div id="ps5-stage"><div id="ps5-track"></div></div>
 <div id="ps5-info"><div id="ps5-name"></div><div id="ps5-meta"></div></div>
 <div id="ps5-hint">LEFT / RIGHT CHOOSE · CLICK DETAILS · ENTER PLAY · / SEARCH · ESC CLOSE</div>

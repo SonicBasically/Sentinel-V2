@@ -1127,7 +1127,11 @@ def dashboard_notifications():
     return {"items": out}
 
 @app.get("/dashboard/games", dependencies=[Depends(verify_key)])
-def dashboard_games():
+def dashboard_games(machine: str = "main"):
+    if machine == "memex":
+        return peer_lib.recent()
+    if machine != "main":
+        raise HTTPException(400, "Unknown machine")
     return {"games": game_lib.recent_games()}
 
 # ── NEW CONTROL LAYER WITH APPLICATION REGISTRY ROUTING ──
@@ -1162,16 +1166,23 @@ def execute_desktop_action(req: ActionReq):
 # ── GAME LIBRARY ──
 # Library scanning/launching lives in games.py. Launch is by library ID only (never free-form commands).
 import games as game_lib
+import peer_games as peer_lib
 
 class GameLaunchReq(BaseModel):
     id: str
 
 @app.get("/games", dependencies=[Depends(verify_key)])
-def games_list():
+def games_list(machine: str = "main"):
+    if machine == "memex":
+        return peer_lib.games()
+    if machine != "main":
+        raise HTTPException(400, "Unknown machine")
     return {"ok": True, "games": game_lib.get_library(), "updated": game_lib.last_scan()}
 
 @app.post("/games/rescan", dependencies=[Depends(verify_key)])
-def games_rescan():
+def games_rescan(machine: str = "main"):
+    if machine == "memex":
+        return peer_lib.rescan()
     game_lib.get_library()
     game_lib.refresh(force=True)
     return {"ok": True, "count": len(game_lib.get_library())}
@@ -1182,6 +1193,10 @@ def games_resolve(q: str):
 
 @app.get("/games/art/{game_id}", dependencies=[Depends(verify_key)])
 def games_art(game_id: str):
+    if peer_lib.is_remote(game_id):
+        from fastapi.responses import Response
+        body, ctype = peer_lib.art(game_id)
+        return Response(content=body, media_type=ctype, headers={"Cache-Control": "private, max-age=3600"})
     found = game_lib.find_art(game_id)
     if not found:
         raise HTTPException(404, "No art for this game")
@@ -1190,6 +1205,8 @@ def games_art(game_id: str):
 
 @app.post("/games/launch", dependencies=[Depends(verify_key)])
 def games_launch(req: GameLaunchReq):
+    if peer_lib.is_remote(req.id):
+        return peer_lib.launch(req.id)
     res = game_lib.launch(req.id)
     if not res.get("ok"):
         raise HTTPException(404, res.get("error", "Launch failed"))
@@ -1201,6 +1218,8 @@ class GameFavReq(BaseModel):
 
 @app.post("/games/favorite", dependencies=[Depends(verify_key)])
 def games_favorite(req: GameFavReq):
+    if peer_lib.is_remote(req.id):
+        return peer_lib.favorite(req.id, req.favorite)
     if not any(g["id"] == req.id for g in game_lib.get_library()):
         raise HTTPException(404, "Unknown game")
     return {"ok": True, "id": req.id, "favorite": game_lib.set_favorite(req.id, req.favorite)}
