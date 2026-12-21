@@ -44,7 +44,9 @@ import java.util.Map;
     permissions = {
         @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
         @Permission(strings = { Manifest.permission.READ_CONTACTS }, alias = "contacts"),
-        @Permission(strings = { Manifest.permission.SEND_SMS }, alias = "sms")
+        @Permission(strings = { Manifest.permission.SEND_SMS }, alias = "sms"),
+        @Permission(strings = { Manifest.permission.CAMERA }, alias = "camera"),
+        @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "mic")
     }
 )
 public class SentinelPhonePlugin extends Plugin {
@@ -550,6 +552,23 @@ public class SentinelPhonePlugin extends Plugin {
     private void smsPermissionCallback(PluginCall call) {
         boolean granted = getPermissionState("sms") == PermissionState.GRANTED;
         call.resolve(result("sms", granted ? "granted" : "denied"));
+    }
+
+    /** Asks for camera and mic access for video calls with the PC. Resolves "granted" only if both are allowed. */
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED && getPermissionState("mic") == PermissionState.GRANTED) {
+            call.resolve(result("camera", "granted"));
+            return;
+        }
+        requestPermissionForAliases(new String[] { "camera", "mic" }, call, "cameraPermissionCallback");
+    }
+
+    @PermissionCallback
+    private void cameraPermissionCallback(PluginCall call) {
+        boolean granted = getPermissionState("camera") == PermissionState.GRANTED
+                && getPermissionState("mic") == PermissionState.GRANTED;
+        call.resolve(result("camera", granted ? "granted" : "denied"));
     }
 
     private static String normalise(String value) {

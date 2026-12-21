@@ -958,6 +958,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
         <input type="file" id="fileIn" style="display:none" onchange="onFile(this)" />
         <button class="ibt phone-only" id="micBtn" onclick="toggleMic()">🎙</button>
         <button class="ibt tts-on phone-only" id="ttsBtn" onclick="toggleTTS()" title="Text to speech">🔊</button>
+        <button class="ibt phone-only" id="camBtn" onclick="callPhoneStart()" title="Video call with the PC" aria-label="Video call with the PC">📷</button>
         <button class="ibt phone-only" id="gemBtn" onclick="toggleGemini()" title="Gemini: tap to toggle. Or start one message with gemini:" aria-label="Toggle Gemini">✦</button>
         <textarea id="textarea" placeholder="Ask Sentinel anything..." rows="1"></textarea>
         <button class="ibt" id="desktopStopBtn" onclick="stopDesktopAgent()" title="Stop desktop task" style="display:none;color:#f87171">■</button>
@@ -1158,6 +1159,362 @@ var THEMES={
   'Synthwave':{'--bg':'#070612','--bg1':'#0e0c22','--bg2':'#161434','--bg3':'#201d4a','--accent':'#ff6b6b','--accent2':'#ee5253','--border':'#1d1a45','--border2':'#2e2a6d'},
   'Christmas':{'--bg':'#07120c','--bg1':'#0b1a12','--bg2':'#10241a','--bg3':'#183224','--accent':'#ff3b3b','--accent2':'#22c55e','--border':'#163222','--border2':'#24502f'}
 };
+// ── LIVE CAMERA CALL (phone <-> PC) ──
+// The phone starts a call and the PC answers by itself (the Sentinel window on papa-s must be open).
+// The PC turns on its webcam and mic with a banner and an automatic shutoff timer. Video and audio
+// go peer to peer (WebRTC). The server only passes the setup (/call/* in server.py). No STUN server,
+// so nothing is sent outside the tailnet and LAN.
+var CALL={id:null,role:null,pc:null,cam:null,mic:null,camOn:false,micOn:false,answered:false,
+          pollT:null,beatT:null,uiT:null,timerEnd:0};
+var CALL_ICE_WAIT_MS=4000;
+var callIncoming=null;
+function callPrompt(d){
+  if(callIncoming) return;
+  callIncoming=d;
+  var prompt=document.getElementById('callIncoming');
+  prompt.hidden=false;
+  document.getElementById('callAccept').focus();
+}
+function callRespond(accept){
+  var d=callIncoming;
+  if(!d) return;
+  callIncoming=null;
+  document.getElementById('callIncoming').hidden=true;
+  if(accept){ callPcAnswer(d); return; }
+  CALL.id=d.id;
+  callEnd('Call declined.');
+}
+function callPlayRemote(){
+  var video=document.getElementById('callRemote');
+  var button=document.getElementById('callPlay');
+  if(!video || !video.srcObject) return;
+  var playing=video.play();
+  if(playing) playing.then(function(){ button.hidden=true; }).catch(function(){ button.hidden=false; });
+}
+function callMirror(which){
+  var frame=document.getElementById(which==='local'?'callLocalFrame':'callRemoteFrame');
+  frame.dataset.mirror=frame.dataset.mirror==='true'?'false':'true';
+  try{ localStorage.setItem('sentinel_call_mirror_'+which,frame.dataset.mirror); }catch(e){}
+  callFitFrame(frame);
+}
+function callFitFrame(frame){
+  var video=frame.querySelector('video');
+  video.style.width=frame.clientWidth+'px';
+  video.style.height=frame.clientHeight+'px';
+  video.style.transform='translate(-50%,-50%) scaleX('+(frame.dataset.mirror==='true'?-1:1)+')';
+}
+function callInitFrames(){
+  ['local','remote'].forEach(function(which){
+    var frame=document.getElementById(which==='local'?'callLocalFrame':'callRemoteFrame');
+    frame.dataset.mirror=which==='local'?'true':'false';
+    try{ frame.dataset.mirror=localStorage.getItem('sentinel_call_mirror_'+which)||frame.dataset.mirror; }catch(e){}
+    if(window.ResizeObserver) new ResizeObserver(function(){ callFitFrame(frame); }).observe(frame);
+    callFitFrame(frame);
+  });
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',callInitFrames);
+else callInitFrames();
+
+var callNoticeTimer=null;
+function callNotice(t){
+  var n=document.getElementById('callNotice');
+  if(!n) return;
+  n.textContent=t; n.hidden=false;
+  clearTimeout(callNoticeTimer);
+  callNoticeTimer=setTimeout(function(){ n.hidden=true; },5000);
+}
+function callSetStatus(t){
+  var s=document.getElementById('callStatus'); if(s) s.textContent=t;
+  var st=document.getElementById('st-l'); if(st) st.textContent=t;
+}
+function callTimerMinutes(){ var v=parseInt(localStorage.getItem('sentinel_cam_timer')||'10',10); return isNaN(v)?10:v; }
+function callTx(pc,kind){ return pc.getTransceivers().find(function(t){ return t.receiver.track.kind===kind; }); }
+
+// Waits until every candidate is gathered, so the offer/answer carries its own addresses.
+function callWaitIce(pc){
+  return new Promise(function(resolve){
+    if(pc.iceGatheringState==='complete') return resolve();
+    var timer=null;
+    function done(){ pc.removeEventListener('icegatheringstatechange',check); clearTimeout(timer); resolve(); }
+    function check(){ if(pc.iceGatheringState==='complete') done(); }
+    pc.addEventListener('icegatheringstatechange',check);
+    timer=setTimeout(done,CALL_ICE_WAIT_MS);
+  });
+}
+function callGetCam(){
+  return navigator.mediaDevices.getUserMedia({video:{width:{ideal:640},height:{ideal:480}},audio:false}).catch(function(){ return null; });
+}
+function callGetMic(){
+  return navigator.mediaDevices.getUserMedia({video:false,audio:{echoCancellation:true,noiseSuppression:true}}).catch(function(){ return null; });
+}
+// Puts a camera or mic track on the call. A null stream takes it off the call.
+function callAttach(kind,stream){
+  var tx=CALL.pc&&callTx(CALL.pc,kind); if(!tx) return Promise.resolve();
+  var track=stream?stream.getTracks()[0]:null;
+  return tx.sender.replaceTrack(track).catch(function(){});
+}
+function callNewPc(){
+  var pc=new RTCPeerConnection({iceServers:[]});
+  pc.ontrack=function(ev){
+    var v=document.getElementById('callRemote');
+    if(!v) return;
+    // One stream for the other side's video and audio. Setting srcObject per track would drop the video.
+    if(!CALL.remote) CALL.remote=new MediaStream();
+    if(CALL.remote.getTracks().indexOf(ev.track)===-1) CALL.remote.addTrack(ev.track);
+    v.srcObject=CALL.remote;
+    callPlayRemote();
+  };
+  pc.onconnectionstatechange=function(){
+    if(!CALL.pc||CALL.pc!==pc) return;
+    if(pc.connectionState==='connected') callSetStatus('Connected');
+    if(pc.connectionState==='failed'||pc.connectionState==='closed') callEnd('The connection dropped.');
+  };
+  return pc;
+}
+function callCenterWindow(){
+  var box=document.getElementById('callBox');
+  box.style.left=''; box.style.top=''; box.style.transform='';
+}
+function callMoveWindow(x,y){
+  var box=document.getElementById('callBox');
+  var maxX=Math.max(0,window.innerWidth-box.offsetWidth);
+  var maxY=Math.max(0,window.innerHeight-box.offsetHeight);
+  box.style.left=Math.max(0,Math.min(maxX,x))+'px';
+  box.style.top=Math.max(0,Math.min(maxY,y))+'px';
+  box.style.transform='none';
+}
+function callInitWindow(){
+  var header=document.getElementById('callHeader'), box=document.getElementById('callBox'), drag=null;
+  header.addEventListener('pointerdown',function(e){
+    if(!box.classList.contains('pc') || e.target.closest('button') || e.button!==0) return;
+    var r=box.getBoundingClientRect();
+    drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top};
+    header.setPointerCapture(e.pointerId);
+  });
+  header.addEventListener('pointermove',function(e){
+    if(drag && drag.id===e.pointerId) callMoveWindow(e.clientX-drag.dx,e.clientY-drag.dy);
+  });
+  function stop(){ drag=null; }
+  header.addEventListener('pointerup',stop);
+  header.addEventListener('pointercancel',stop);
+  header.addEventListener('lostpointercapture',stop);
+  header.addEventListener('keydown',function(e){
+    if(e.target!==header || !box.classList.contains('pc')) return;
+    var delta={ArrowLeft:[-15,0],ArrowRight:[15,0],ArrowUp:[0,-15],ArrowDown:[0,15]}[e.key];
+    if(!delta) return;
+    e.preventDefault();
+    var r=box.getBoundingClientRect(); callMoveWindow(r.left+delta[0],r.top+delta[1]);
+  });
+  window.addEventListener('resize',function(){
+    if(box.classList.contains('pc') && box.style.transform==='none'){
+      var r=box.getBoundingClientRect(); callMoveWindow(r.left,r.top);
+    }
+  });
+}
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',callInitWindow);
+else callInitWindow();
+
+function callShowBox(){
+  var box=document.getElementById('callBox');
+  if(box){ callCenterWindow(); box.className=CALL.role==='pc'?'pc':'phone'; box.style.display='flex'; }
+  var ban=document.getElementById('callBanner');
+  if(ban) ban.style.display=CALL.role==='pc'?'flex':'none';
+  if(CALL.uiT) clearInterval(CALL.uiT);
+  CALL.uiT=setInterval(callUiRefresh,1000);
+  callUiRefresh();
+}
+function callUiRefresh(){
+  if(!CALL.id) return;
+  var left='';
+  if(CALL.role==='pc' && CALL.timerEnd){
+    var s=Math.max(0,Math.round((CALL.timerEnd-Date.now())/1000));
+    if(s<=0){ callEnd('The camera timer ran out, so the PC camera and mic are off.'); return; }
+    left=' · '+Math.floor(s/60)+':'+('0'+(s%60)).slice(-2)+' left';
+  }
+  var camB=document.getElementById('callCamBtn'), micB=document.getElementById('callMicBtn');
+  if(camB) camB.textContent=CALL.camOn?'Camera on':'Camera off';
+  if(micB) micB.textContent=CALL.micOn?'Mic on':'Mic off';
+  var bt=document.getElementById('callBannerTxt');
+  if(bt) bt.textContent='Live call with your phone · camera '+(CALL.camOn?'on':'off')+', mic '+(CALL.micOn?'on':'off')+left;
+}
+// Ends the call on this side and tells the server. Safe to call more than once.
+function callEnd(reason){
+  var id=CALL.id, pc=CALL.pc;
+  if(!id && !pc) return;
+  clearInterval(CALL.pollT); clearInterval(CALL.beatT); clearInterval(CALL.uiT);
+  [CALL.cam,CALL.mic].forEach(function(s){ if(s) s.getTracks().forEach(function(t){ t.stop(); }); });
+  CALL.id=null; CALL.role=null; CALL.pc=null; CALL.cam=null; CALL.mic=null;
+  CALL.camOn=false; CALL.micOn=false; CALL.answered=false; CALL.timerEnd=0;
+  CALL.pollT=null; CALL.beatT=null; CALL.uiT=null; CALL.remote=null;
+  if(pc){ try{ pc.close(); }catch(e){} }
+  var r=document.getElementById('callRemote'), l=document.getElementById('callLocal');
+  if(r) r.srcObject=null;
+  var play=document.getElementById('callPlay'); if(play) play.hidden=true;
+  if(l) l.srcObject=null;
+  var box=document.getElementById('callBox'); if(box) box.style.display='none';
+  var ban=document.getElementById('callBanner'); if(ban) ban.style.display='none';
+  if(id && API_KEY){
+    bfetch(backend()+'/call/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id}),keepalive:true}).catch(function(){});
+  }
+  if(reason){ var st=document.getElementById('st-l'); if(st) st.textContent=reason; }
+}
+// Camera or mic on/off. Off stops the device, so the light goes out.
+function callToggle(kind){
+  if(!CALL.pc) return Promise.resolve();
+  var isVideo=kind==='video';
+  var on=isVideo?CALL.camOn:CALL.micOn;
+  if(on){
+    var old=isVideo?CALL.cam:CALL.mic;
+    if(old) old.getTracks().forEach(function(t){ t.stop(); });
+    if(isVideo){ CALL.cam=null; CALL.camOn=false; } else { CALL.mic=null; CALL.micOn=false; }
+    var l=document.getElementById('callLocal'); if(isVideo&&l) l.srcObject=null;
+    return callAttach(kind,null).then(callUiRefresh);
+  }
+  return (isVideo?callGetCam():callGetMic()).then(function(s){
+    if(!s){ callSetStatus(isVideo?'Camera could not start':'Mic could not start'); return; }
+    if(!CALL.pc){ s.getTracks().forEach(function(t){ t.stop(); }); return; }
+    if(isVideo){ CALL.cam=s; CALL.camOn=true; var l2=document.getElementById('callLocal'); if(l2) l2.srcObject=s; }
+    else { CALL.mic=s; CALL.micOn=true; }
+    return callAttach(kind,s).then(callUiRefresh);
+  });
+}
+function callToggleCam(){ callToggle('video'); }
+function callToggleMic(){ callToggle('audio'); }
+function callStartBeat(){
+  if(CALL.beatT) clearInterval(CALL.beatT);
+  var id=CALL.id;
+  var beat=function(){
+    if(CALL.id!==id) return;
+    bfetch(backend()+'/call/beat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).catch(function(){});
+  };
+  beat();
+  CALL.beatT=setInterval(beat,10000);
+}
+
+// ── Phone side: starts the call ──
+function callNativePerm(){
+  var P=phonePlugin();
+  if(!IS_NATIVE||!P||!P.requestCameraPermission) return Promise.resolve();
+  return P.requestCameraPermission().then(function(r){
+    if(!r || r.status!=='granted') throw new Error('Media permission denied');
+  });
+}
+function callPhoneStart(){
+  if(CALL.id){ callShowBox(); return; }
+  if(!API_KEY){ callNotice('Set your API key first.'); return; }
+  callSetStatus('Starting the call...');
+  callNotice('Starting the call…');
+  callNativePerm().then(function(){
+    // Avoid overlapping WebView media permission requests on Android.
+    return callGetMic().then(function(mic){
+      return callGetCam().then(function(cam){ return [cam,mic]; });
+    });
+  }).then(function(res){
+    var cam=res[0], mic=res[1];
+    if(!mic) callSetStatus('Microphone unavailable. Check Sentinel microphone permission.');
+    if(!cam && !mic){ callNotice('Allow camera and microphone access in Android settings.'); return; }
+    CALL.role='phone'; CALL.cam=cam; CALL.mic=mic; CALL.camOn=!!cam; CALL.micOn=!!mic;
+    CALL.pc=callNewPc();
+    CALL.pc.addTransceiver('video',{direction:'sendrecv'});
+    CALL.pc.addTransceiver('audio',{direction:'sendrecv'});
+    var l=document.getElementById('callLocal'); if(cam&&l) l.srcObject=cam;
+    return Promise.all([cam?callAttach('video',cam):null, mic?callAttach('audio',mic):null])
+      .then(function(){ return CALL.pc.createOffer(); })
+      .then(function(o){ return CALL.pc.setLocalDescription(o); })
+      .then(function(){ return callWaitIce(CALL.pc); })
+      .then(function(){
+        callShowBox();
+        callSetStatus('Calling the PC...');
+        return bfetch(backend()+'/call/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:CALL.pc.localDescription.sdp}),signal:AbortSignal.timeout(8000)});
+      })
+      .then(function(r){
+        if(!r.ok){ callEnd(r.status===409?'Sentinel is already in a call.':'The PC did not take the call. Is it online?'); return; }
+        return r.json().then(function(d){
+          CALL.id=d.id;
+          CALL.pollT=setInterval(callPhonePoll,1000);
+        });
+      });
+  }).catch(function(){
+    var message='Could not start the call. Check camera and microphone permissions.';
+    callNotice(message);
+    callEnd(message);
+  });
+}
+function callPcWatchEnd(){
+  if(!CALL.id || CALL.role!=='pc') return;
+  var id=CALL.id;
+  bfetch(backend()+'/call/state?id='+encodeURIComponent(id)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    if(CALL.id===id && d && (d.state==='ended'||d.state==='unanswered')) callEnd('The phone ended the call.');
+  }).catch(function(){});
+}
+function callPhonePoll(){
+  if(!CALL.id||CALL.role!=='phone') return;
+  var id=CALL.id;
+  bfetch(backend()+'/call/state?id='+encodeURIComponent(id)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    if(!d||CALL.id!==id) return;
+    if(d.state==='unanswered'){ callEnd('The PC did not answer. Is the Sentinel window open on papa-s?'); return; }
+    if(d.state==='ended'){ callEnd(CALL.answered?'The PC ended the call.':'The call ended.'); return; }
+    if(d.state==='connecting' && d.sdp && !CALL.answered){
+      CALL.answered=true;
+      CALL.pc.setRemoteDescription({type:'answer',sdp:d.sdp}).then(function(){
+        callSetStatus('Connecting...');
+        callStartBeat();
+      }).catch(function(){ callEnd('Could not set up the call with the PC.'); });
+    }
+  }).catch(function(){});
+}
+
+// ── PC side: answers calls from the phone ──
+function callPcPoll(){
+  if(CALL.id||!API_KEY||IS_NATIVE||!window.isSecureContext) return;
+  bfetch(backend()+'/call/pending').then(function(r){ return r.ok?r.json():null; }).then(function(d){
+    if(CALL.id) return;
+    if(callIncoming && (!d || d.id!==callIncoming.id)){
+      callIncoming=null;
+      document.getElementById('callIncoming').hidden=true;
+    }
+    if(d&&d.id) callPcAnswer(d); // automatic: the phone's call turns this PC's camera and mic on
+  }).catch(function(){});
+}
+function callPcAnswer(d){
+  CALL.id=d.id; CALL.role='pc';
+  var pc=CALL.pc=callNewPc();
+  pc.setRemoteDescription({type:'offer',sdp:d.sdp}).then(function(){
+    pc.getTransceivers().forEach(function(t){ t.direction='sendrecv'; });
+    return Promise.all([callGetCam(),callGetMic()]);
+  }).then(function(res){
+    if(CALL.pc!==pc) return;
+    CALL.cam=res[0]; CALL.mic=res[1]; CALL.camOn=!!res[0]; CALL.micOn=!!res[1];
+    var l=document.getElementById('callLocal'); if(res[0]&&l) l.srcObject=res[0];
+    return Promise.all([res[0]?callAttach('video',res[0]):null, res[1]?callAttach('audio',res[1]):null])
+      .then(function(){ return pc.createAnswer(); })
+      .then(function(a){ return pc.setLocalDescription(a); })
+      .then(function(){ return callWaitIce(pc); })
+      .then(function(){
+        return bfetch(backend()+'/call/answer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:d.id,sdp:pc.localDescription.sdp})});
+      })
+      .then(function(r){
+        if(!r.ok){ callEnd('Another call was already answered.'); return; }
+        var m=callTimerMinutes();
+        CALL.timerEnd=m>0?Date.now()+m*60000:0;
+        callShowBox();
+        callStartBeat();
+        CALL.pollT=setInterval(callPcWatchEnd,1000);
+      });
+  }).catch(function(){ callEnd('Could not answer the call on the PC.'); });
+}
+if(!IS_NATIVE && window.isSecureContext) setInterval(callPcPoll,2000);
+
+// Camera call section in Settings. The timer is stored on this PC.
+function _cameraSection(){
+  return _setSection('Camera call',[
+    _setRow('Camera timer','Turns the PC webcam and mic off after this long, so they cannot stay on by accident. Off keeps them on until you end the call.',
+      _setSelect('Camera timer',[['0','Off (keep on)'],['5','5 minutes'],['10','10 minutes'],['30','30 minutes']],String(callTimerMinutes()),function(v){
+        try{ localStorage.setItem('sentinel_cam_timer',v); }catch(e){}
+      }))
+  ]);
+}
+
 // ── SETTINGS SYNC ──
 // The server keeps these settings (~/.config/sentinel/app.json), so the desktop and the phone
 // agree. The page still reads localStorage; this copies the server's values in before the
@@ -2095,6 +2452,7 @@ function dashWeather(){
 }
 async function dashGames(){
   var box=document.getElementById('dash-games');if(!box)return;
+  _gSyncSeg();
   var m=_gMachine,list;
   try{
     var r=await bfetch(backend()+'/dashboard/games?machine='+m);
@@ -2437,7 +2795,7 @@ async function followUpLoop(model,detail,firstResults){
 
 // ── GAMES ──
 var _gamesCache=[];
-var _gMachine='main';
+var _gMachine=(function(){try{return localStorage.getItem('sentinel_games_tab')==='memex'?'memex':'main';}catch(e){return 'main';}})();
 var _gTok=0;
 function _gSyncSeg(){
   document.querySelectorAll('.gseg button[data-m]').forEach(function(b){
@@ -2447,6 +2805,7 @@ function _gSyncSeg(){
 async function setGamesMachine(m){
   if(m===_gMachine)return;
   _gMachine=m;_gSyncSeg();
+  try{localStorage.setItem('sentinel_games_tab',m);}catch(e){}
   var tok=++_gTok;
   _gamesCache=[];
   if(_ps5.open){_ps5.idx=0;_ps5El('ps5-track').innerHTML='';_ps5El('ps5-count').textContent='';_ps5El('ps5-name').textContent='Loading…';_ps5El('ps5-meta').textContent='';}
@@ -4042,7 +4401,7 @@ function _renderSettings(){
     _setRow('Theme','Colour scheme',_setSelect('Theme',modes,activeTheme,function(v){applyTheme(v);})),
     _setRow('Start on','Chat or the orb screen',_setSelect('Start on',[['chat','Chat'],['orb','Orb']],_view,function(v){showView(v);}))
   ]);
-  pn.appendChild(voice); pn.appendChild(assistant); pn.appendChild(_phoneSection()); pn.appendChild(look); pn.appendChild(_linkSection());
+  pn.appendChild(voice); pn.appendChild(assistant); pn.appendChild(_phoneSection()); pn.appendChild(look); pn.appendChild(_linkSection()); pn.appendChild(_cameraSection());
 }
 // Low resource mode: saved in this browser. Turns off CSS animations/glow/blur/snow and slows the orb redraw.
 var lowRes=(function(){try{return localStorage.getItem('sentinel_lowres')==='1';}catch(e){return false;}})();
@@ -5012,6 +5371,83 @@ setTimeout(function(){ if(hasKey()){ loadLib(); pollDesk(); } },1200);
 </div>
 </div>
 </div>
+</div>
+<style>
+#callBanner{position:fixed;top:0;left:0;right:0;z-index:9000;display:none;align-items:center;gap:10px;padding:8px 14px;background:var(--bg2);color:var(--text);font:11px var(--mono);border-bottom:1px solid var(--accent2);}
+#callBannerTxt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#callBanner button,#callHeader button,#callBar button,#callIncoming button{
+  font:11px var(--mono);color:var(--text2);background:transparent;border:1px solid var(--border2);
+  border-radius:6px;padding:7px 11px;cursor:pointer;transition:color .15s,background .15s,border-color .15s;
+}
+#callBanner button:hover,#callHeader button:hover,#callBar button:hover,#callIncoming button:hover{background:var(--bg3);color:var(--text);border-color:var(--accent2);}
+#callBox{position:fixed;z-index:9001;display:none;flex-direction:column;background:var(--bg1);color:var(--text);overflow:hidden;}
+#callBox.pc{left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,94vw);height:min(560px,84vh);border-radius:12px;border:1px solid var(--border2);box-shadow:0 18px 65px #0009,0 0 18px -12px var(--accent);}
+#callBox.phone{inset:0;}
+@keyframes callPcIn{from{opacity:0;transform:translate(-50%,-46%) scale(.94);}to{opacity:1;transform:translate(-50%,-50%) scale(1);}}
+@keyframes callPhoneIn{from{opacity:0;transform:translateY(24px) scale(.98);}to{opacity:1;transform:none;}}
+@keyframes callBannerIn{from{opacity:0;transform:translateY(-100%);}to{opacity:1;transform:none;}}
+@keyframes callIncomingIn{from{opacity:0;transform:translate(-50%,-46%) scale(.94);}to{opacity:1;transform:translate(-50%,-50%) scale(1);}}
+#callBox.pc{animation:callPcIn .28s cubic-bezier(.2,.8,.2,1);}
+#callBox.phone{animation:callPhoneIn .32s cubic-bezier(.2,.8,.2,1);}
+#callBanner{animation:callBannerIn .25s ease-out;}
+#callIncoming:not([hidden]){animation:callIncomingIn .28s cubic-bezier(.2,.8,.2,1);}
+@media (prefers-reduced-motion:reduce){#callBox,#callBanner,#callIncoming{animation:none!important;}}
+#callHeader{display:none;align-items:center;gap:10px;padding:9px 12px;background:var(--bg1);border-bottom:1px solid var(--border2);touch-action:none;cursor:grab;user-select:none;}
+#callBox.pc #callHeader{display:flex;}
+#callHeader:active{cursor:grabbing;}
+#callHeader strong{flex:1;font:700 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text);}
+#callHeader .callGrip{color:var(--accent);letter-spacing:2px;}
+#callRemoteFrame{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--bg);}
+#callLocalFrame{position:absolute;right:12px;top:12px;width:42%;max-width:240px;aspect-ratio:4/3;overflow:hidden;border-radius:8px;border:1px solid var(--border2);background:var(--bg2);box-shadow:0 4px 16px #0007;}
+#callBox.pc #callLocalFrame{width:25%;max-width:180px;top:52px;}
+#callRemote,#callLocal{position:absolute;left:50%;top:50%;width:100%;height:100%;object-fit:contain;transform:translate(-50%,-50%);}
+#callPlay{position:absolute;inset:0;z-index:2;background:var(--bg);color:var(--text2);border:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font:11px var(--mono);cursor:pointer;}
+#callPlay .callAvatar,#callIncoming .callAvatar{width:54px;height:54px;border-radius:50%;background:var(--bg3);border:1px solid var(--border2);display:grid;place-items:center;color:var(--accent);}
+#callPlay .callAvatar svg{width:30px;height:30px;fill:var(--accent);}
+#callBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;padding:9px 12px;background:var(--bg1);border-top:1px solid var(--border2);}
+#callStatus{width:100%;text-align:center;color:var(--text3);font:11px var(--mono);}
+#callBar #callEndBtn,#callIncoming .decline{color:var(--red);border-color:var(--red);background:var(--bg2);}
+#callIncoming{position:fixed;z-index:10001;top:50%;left:50%;transform:translate(-50%,-50%);width:min(340px,88vw);padding:22px;background:var(--bg2);color:var(--text);border:1px solid var(--border2);border-radius:12px;box-shadow:0 18px 65px #0009,0 0 18px -12px var(--accent);text-align:center;}
+#callIncoming .callAvatar{margin:0 auto 12px;font-size:22px;}
+#callIncoming h2{font:600 15px var(--mono);margin:8px 0;}
+#callIncoming p{color:var(--text2);font:13px var(--sans);line-height:1.4;margin:8px 0 18px;}
+#callIncoming .callActions{display:flex;gap:8px;}
+#callIncoming button{flex:1;}
+#callIncoming #callAccept{background:var(--accent2);border-color:var(--accent2);color:var(--bg);}
+#callIncoming[hidden],#callPlay[hidden]{display:none;}
+</style>
+<div id="callBanner"><span id="callBannerTxt">Live call with your phone</span><button onclick="callEnd('Call ended on the PC.')">End call</button></div>
+<div id="callBox">
+  <div id="callHeader" tabindex="0" aria-label="Move call window with arrow keys">
+    <span class="callGrip" aria-hidden="true">⠿</span><strong>Sentinel video call</strong>
+    <button onclick="callCenterWindow()">Center</button>
+  </div>
+  <div id="callRemoteFrame">
+    <video id="callRemote" autoplay playsinline></video>
+    <button id="callPlay" hidden onclick="callPlayRemote()" aria-label="Enable call audio and video">
+      <span class="callAvatar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-5.5 0-9 2.8-9 6v2h18v-2c0-3.2-3.5-6-9-6z"/></svg></span>
+      <span>Tap to enable call audio</span>
+    </button>
+  </div>
+  <div id="callLocalFrame"><video id="callLocal" autoplay playsinline muted></video></div>
+  <div id="callBar">
+    <div id="callStatus"></div>
+    <button id="callCamBtn" onclick="callToggleCam()">Camera on</button>
+    <button id="callMicBtn" onclick="callToggleMic()">Mic on</button>
+    <button onclick="callMirror('local')">Flip my view</button>
+    <button onclick="callMirror('remote')">Flip other view</button>
+    <button id="callEndBtn" onclick="callEnd('Call ended.')">End call</button>
+  </div>
+</div>
+<div id="callNotice" role="status" hidden style="position:fixed;bottom:90px;left:50%;transform:translateX(-50%);z-index:10002;background:#252525;color:white;padding:10px 16px;border-radius:10px;max-width:85vw;text-align:center;"></div>
+<div id="callIncoming" role="dialog" aria-label="Incoming video call" hidden>
+  <div class="callAvatar" aria-hidden="true">☎</div>
+  <h2>Incoming video call</h2>
+  <p>Your phone is calling. Answer to turn on this PC's camera and microphone.</p>
+  <div class="callActions">
+    <button class="decline" onclick="callRespond(false)">Decline</button>
+    <button id="callAccept" onclick="callRespond(true)">Answer</button>
+  </div>
 </div>
 </body>
 </html>

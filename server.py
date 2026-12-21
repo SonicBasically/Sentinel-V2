@@ -2047,6 +2047,123 @@ async def _wake_autostart():
         mic_active = True
         voice_task = asyncio.create_task(continuous_mic_capture())
 
+# ── UI settings shared by the PC and the phone (~/.config/sentinel/app.json) ──
+APP_SETTING_KEYS = {"sentinel_theme", "sentinel_auto_mode", "sentinel_personality", "sentinel_tts_volume", "sentinel_view", "sentinel_gemini"}
+APP_SETTINGS_FILE = Path.home() / ".config" / "sentinel" / "app.json"
+
+class AppSettingsReq(BaseModel):
+    settings: dict
+
+def _read_app_settings():
+    try:
+        return json.loads(APP_SETTINGS_FILE.read_text())
+    except Exception:
+        return {}
+
+@app.get("/app/settings", dependencies=[Depends(verify_key)])
+def get_app_settings():
+    data = _read_app_settings()
+    return {"settings": {k: v for k, v in data.items() if k in APP_SETTING_KEYS}}
+
+@app.post("/app/settings", dependencies=[Depends(verify_key)])
+def set_app_settings(req: AppSettingsReq):
+    data = _read_app_settings()
+    for k, v in req.settings.items():
+        if k in APP_SETTING_KEYS and isinstance(v, (str, int, float, bool)):
+            data[k] = str(v)[:200]
+    APP_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = APP_SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    tmp.replace(APP_SETTINGS_FILE)
+    return {"ok": True}
+
+# ── Live camera call (phone <-> PC) ──
+# The server only passes the WebRTC setup between the phone and the PC. Audio and video go straight
+# between the two devices. One call at a time. A call that stops sending heartbeats counts as gone.
+import uuid as _uuid
+CALL_RING_SECONDS = 30   # how long the phone waits for the PC to answer
+CALL_BEAT_SECONDS = 30   # a live call with no heartbeat for this long counts as gone
+_call_lock = threading.Lock()
+_call = None             # {"id", "state": ringing|connecting|ended, "offer", "answer", "t0", "t"}
+
+class CallSdpReq(BaseModel):
+    sdp: str
+    id: Optional[str] = None
+
+class CallIdReq(BaseModel):
+    id: str
+
+def _call_alive(c):
+    if not c:
+        return False
+    now = time.time()
+    if c["state"] == "ringing":
+        return now - c["t0"] < CALL_RING_SECONDS
+    if c["state"] == "connecting":
+        return now - c["t"] < CALL_BEAT_SECONDS
+    return False
+
+@app.post("/call/start", dependencies=[Depends(verify_key)])
+def call_start(req: CallSdpReq):
+    global _call
+    with _call_lock:
+        if _call_alive(_call):
+            raise HTTPException(409, "Sentinel is already in a call")
+        now = time.time()
+        _call = {"id": _uuid.uuid4().hex, "state": "ringing", "offer": req.sdp, "answer": None, "t0": now, "t": now}
+        return {"id": _call["id"]}
+
+@app.get("/call/pending", dependencies=[Depends(verify_key)])
+def call_pending():
+    with _call_lock:
+        c = _call
+        if c and c["state"] == "ringing" and _call_alive(c):
+            return {"id": c["id"], "sdp": c["offer"]}
+        return {}
+
+@app.post("/call/answer", dependencies=[Depends(verify_key)])
+def call_answer(req: CallSdpReq):
+    with _call_lock:
+        c = _call
+        if not (c and c["state"] == "ringing" and _call_alive(c) and req.id == c["id"]):
+            raise HTTPException(409, "No call is waiting for an answer")
+        c["answer"] = req.sdp
+        c["state"] = "connecting"
+        c["t"] = time.time()
+        return {"ok": True}
+
+@app.get("/call/state", dependencies=[Depends(verify_key)])
+def call_state(id: str = ""):
+    with _call_lock:
+        c = _call
+        if not c or c["id"] != id:
+            return {"state": "ended"}
+        if c["state"] == "ringing":
+            return {"state": "ringing"} if _call_alive(c) else {"state": "unanswered"}
+        if c["state"] == "connecting":
+            if not _call_alive(c):
+                c["state"] = "ended"
+                return {"state": "ended"}
+            return {"state": "connecting", "sdp": c["answer"]}
+        return {"state": c["state"]}
+
+@app.post("/call/beat", dependencies=[Depends(verify_key)])
+def call_beat(req: CallIdReq):
+    with _call_lock:
+        c = _call
+        if c and c["id"] == req.id and c["state"] == "connecting":
+            c["t"] = time.time()
+            return {"ok": True}
+        return {"ok": False}
+
+@app.post("/call/end", dependencies=[Depends(verify_key)])
+def call_end(req: CallIdReq):
+    with _call_lock:
+        c = _call
+        if c and c["id"] == req.id:
+            c["state"] = "ended"
+        return {"ok": True}
+
 if __name__ == "__main__":
     import uvicorn
     print("\n  SENTINEL V2 — Backend Stack (HARDENED)")
