@@ -76,6 +76,10 @@ public class SentinelService extends Service {
         String action = intent == null ? null : intent.getAction();
         SharedPreferences prefs = prefs();
 
+        if (SentinelEmergency.ACTION_STOP.equals(action)) {
+            SentinelEmergency.stopAndClear(this);
+            return START_STICKY;
+        }
         if (ACTION_STOP.equals(action)) {
             stopEverything();
             return START_NOT_STICKY;
@@ -210,6 +214,7 @@ public class SentinelService extends Service {
             int code = c.getResponseCode();
             if (code == 401 || code == 403) throw new AuthFailure();
             if (code != 200) return;
+            checkEmergency(base, key);
 
             JSONArray list = new JSONObject(read(c.getInputStream())).optJSONArray("actions");
             if (list == null) return;
@@ -218,6 +223,24 @@ public class SentinelService extends Service {
             }
         } finally {
             c.disconnect();
+        }
+    }
+
+    /** Phone alarm: sound or silence the Emergency siren to match the PC's state. */
+    private void checkEmergency(String base, String key) {
+        try {
+            HttpURLConnection e = (HttpURLConnection) new URL(base + "/emergency/status").openConnection();
+            try {
+                e.setConnectTimeout(3000);
+                e.setReadTimeout(4000);
+                e.setRequestProperty("X-Api-Key", key);
+                if (e.getResponseCode() == 200) {
+                    SentinelEmergency.update(this, new JSONObject(read(e.getInputStream())));
+                }
+            } finally {
+                e.disconnect();
+            }
+        } catch (Exception ignored) {
         }
     }
 

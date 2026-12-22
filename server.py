@@ -1235,6 +1235,8 @@ app.include_router(chat_lib.build_router(verify_key))
 import link as link_lib
 app.include_router(link_lib.make_router(verify_key))
 link_lib.start_background_sync()
+import emergency as emergency_lib
+app.include_router(emergency_lib.make_router(verify_key))
 
 # ── VIRUS SCANNER ──
 # ClamAV scans, quarantine and scan history live in security_scan.py.

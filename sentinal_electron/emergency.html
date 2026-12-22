@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>HELP NEEDED</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#b00010;font-family:system-ui,sans-serif;color:#fff}
+#wrap{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4vh;padding:4vh;text-align:center;animation:flash .8s steps(1,end) infinite}
+@keyframes flash{0%{background:#b00010}50%{background:#1a0000}}
+.title{font-size:min(17vw,30vh);font-weight:900;letter-spacing:.03em;line-height:1;text-shadow:0 0 30px #fff}
+.sub{font-size:min(4.6vw,6vh);font-weight:700}
+button{font-size:min(3.6vw,5vh);padding:2vh 4vw;border:0;border-radius:14px;background:#fff;color:#7a0000;font-weight:900;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="title">HELP NEEDED</div>
+  <div class="sub">Emergency alarm is on</div>
+  <button id="stop" type="button">I'M OK — STOP ALARM</button>
+</div>
+<script>
+// One window per monitor. Only the window with sound=1 plays the siren, so there is one siren.
+var params = new URLSearchParams(location.search);
+var AC = window.AudioContext || window.webkitAudioContext;
+var ctx = null, osc = null, timer = null;
+
+function startSiren() {
+  if (!AC || ctx) return;
+  try {
+    ctx = new AC();
+    osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    var gain = ctx.createGain();
+    gain.gain.value = 1.0;
+    osc.connect(gain); gain.connect(ctx.destination);
+    var sweep = function () {
+      var t = ctx.currentTime;
+      osc.frequency.cancelScheduledValues(t);
+      osc.frequency.setValueAtTime(600, t);
+      osc.frequency.linearRampToValueAtTime(1400, t + 0.6);
+      osc.frequency.linearRampToValueAtTime(600, t + 1.2);
+    };
+    sweep();
+    osc.start();
+    timer = setInterval(sweep, 1200);
+    if (ctx.state === 'suspended') ctx.resume();
+  } catch (e) {}
+}
+
+if (params.get('sound') === '1') startSiren();
+document.addEventListener('click', function () {
+  if (ctx && ctx.state === 'suspended') ctx.resume();
+});
+document.getElementById('stop').addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (window.sentinelEmergency) window.sentinelEmergency.stop();
+});
+</script>
+</body>
+</html>

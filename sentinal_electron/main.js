@@ -322,6 +322,94 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 // ── APP LIFECYCLE ──
+// ── EMERGENCY ALARM ──
+// While the backend says the alarm is on, a full-screen flashing window goes on every monitor.
+// The first monitor's window also plays the siren, so there is only ever one siren.
+const EMERGENCY_HTML = path.join(__dirname, 'emergency.html');
+const emergencyWins = new Map(); // display id -> BrowserWindow
+let emergencyOn = false;
+
+// Talks to the backend with the key from ~/.config/sentinel/.env. Never logs the key.
+function emergencyRequest(method, urlPath, body, cb) {
+  const key = readApiKey();
+  if (!key) return cb(null);
+  let req;
+  try {
+    req = http.request(new URL(urlPath, BACKEND_URL), {
+      method,
+      headers: { 'X-Api-Key': key, 'Content-Type': 'application/json' },
+      timeout: 3000,
+    }, res => {
+      let text = '';
+      res.on('data', c => { text += c; });
+      res.on('end', () => {
+        try { cb(res.statusCode < 400 ? JSON.parse(text) : null); } catch (err) { cb(null); }
+      });
+    });
+  } catch (err) { return cb(null); }
+  req.on('error', () => cb(null));
+  req.on('timeout', () => { req.destroy(); cb(null); });
+  req.end(body ? JSON.stringify(body) : undefined);
+}
+
+function syncEmergencyWindows() {
+  if (!emergencyOn) {
+    for (const w of emergencyWins.values()) { if (!w.isDestroyed()) w.destroy(); }
+    emergencyWins.clear();
+    return;
+  }
+  const displays = screen.getAllDisplays();
+  const ids = new Set(displays.map(d => d.id));
+  for (const [id, w] of emergencyWins) {
+    if (!ids.has(id)) { if (!w.isDestroyed()) w.destroy(); emergencyWins.delete(id); }
+  }
+  const first = [...displays].sort((a, b) => a.bounds.x - b.bounds.x)[0];
+  for (const d of displays) {
+    if (emergencyWins.has(d.id)) continue;
+    const w = new BrowserWindow({
+      x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+      frame: false, skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#b00010',
+      show: false, autoHideMenuBar: true,
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
+    });
+    w.setAlwaysOnTop(true, 'screen-saver');
+    w.loadFile(EMERGENCY_HTML, { query: { sound: d.id === first.id ? '1' : '0' } });
+    w.once('ready-to-show', () => {
+      if (w.isDestroyed()) return;
+      w.setBounds(d.bounds);
+      w.show();
+      w.setFullScreen(true);
+    });
+    w.on('closed', () => { emergencyWins.delete(d.id); });
+    emergencyWins.set(d.id, w);
+  }
+}
+
+// Polls the backend every 2 s. Keeps a window on every monitor while the alarm is on.
+function watchEmergency() {
+  setInterval(() => {
+    emergencyRequest('GET', '/emergency/status', null, s => {
+      if (!s) return;
+      const active = !!s.active;
+      if (active || active !== emergencyOn) {
+        emergencyOn = active;
+        syncEmergencyWindows();
+      }
+    });
+  }, 2000);
+  screen.on('display-added', () => { if (emergencyOn) syncEmergencyWindows(); });
+  screen.on('display-removed', () => { if (emergencyOn) syncEmergencyWindows(); });
+}
+
+// Stop button on any emergency window: clear the alarm on the backend, which clears it everywhere.
+ipcMain.on('emergency-stop', () => {
+  emergencyRequest('POST', '/emergency/clear', { by: 'screen' }, s => {
+    if (!s) return;
+    emergencyOn = false;
+    syncEmergencyWindows();
+  });
+});
+
 app.whenReady().then(() => {
   app.setName('Sentinel V2');
   // Ties the window to its launcher (SentinelV2.desktop) so the taskbar shows the right icon.
@@ -331,6 +419,7 @@ app.whenReady().then(() => {
   startServices();
   checkOllama();
   watchBackend();
+  watchEmergency();
   createWindow();
   createTray();
   // A monitor plugged in, unplugged, or re-sized (common right after boot) re-applies the placement.

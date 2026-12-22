@@ -393,9 +393,11 @@ select option{background:#161616;}
   .bubble { font-size: 13px; padding: 9px 12px; }
 
   #inputbar { padding: 8px 10px 10px; gap: 5px; }
-  #input-row { gap: 5px; }
-  #textarea { font-size: 13px; padding: 8px 10px; }
-  .ibt { width: 38px; height: 38px; font-size: 15px; }
+  /* Phone: text box gets a full-width row; the tool buttons sit on the row below */
+  #input-row { gap: 6px; flex-wrap: wrap; }
+  #input-row #textarea { order: -1; flex: 1 1 100%; width: 100%; min-width: 0; font-size: 14px; padding: 9px 12px; }
+  #input-row .ibt { width: 36px; height: 36px; min-width: 36px; min-height: 36px; font-size: 15px; }
+  #input-row #sendBtn { margin-left: auto; }
 
   /* Mobile menu button */
   #mobile-menu-btn {
@@ -958,7 +960,8 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
         <input type="file" id="fileIn" style="display:none" onchange="onFile(this)" />
         <button class="ibt phone-only" id="micBtn" onclick="toggleMic()">🎙</button>
         <button class="ibt tts-on phone-only" id="ttsBtn" onclick="toggleTTS()" title="Text to speech">🔊</button>
-        <button class="ibt phone-only" id="camBtn" onclick="callPhoneStart()" title="Video call with the PC" aria-label="Video call with the PC">📷</button>
+        <button class="ibt phone-only" id="camBtn" onclick="callPickTarget()" title="Video call with a computer" aria-label="Video call with a computer">📷</button>
+        <button class="ibt phone-only emerg-btn" id="emergBtn" onclick="emergPhoneTap()" title="Emergency alarm" aria-label="Emergency alarm">🚨</button>
         <button class="ibt phone-only" id="gemBtn" onclick="toggleGemini()" title="Gemini: tap to toggle. Or start one message with gemini:" aria-label="Toggle Gemini">✦</button>
         <textarea id="textarea" placeholder="Ask Sentinel anything..." rows="1"></textarea>
         <button class="ibt" id="desktopStopBtn" onclick="stopDesktopAgent()" title="Stop desktop task" style="display:none;color:#f87171">■</button>
@@ -1092,6 +1095,7 @@ var MODEL_ROUTES={vision:'moondream:latest',code:'codellama',default:'mistral',p
 var IS_NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 if(IS_NATIVE) document.documentElement.classList.add('native');
 var NATIVE_BACKEND = 'http://100.91.201.91:8765';   // the PC's Tailscale address (change it if the tailnet IP changes)
+var MEMEX_BACKEND = 'http://100.107.165.91:8765';   // MemEx's Tailscale address (camera calls only)
 var _host = IS_NATIVE ? 'phone-app' : (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
   ? window.location.hostname
   : 'localhost');
@@ -1113,6 +1117,74 @@ function bfetch(url, opts) {
   opts.headers = opts.headers || {};
   opts.headers['X-Api-Key'] = API_KEY;
   return fetch(url, opts);
+}
+// ── Camera call target (phone): Papa-s (default) or MemEx ──
+// Each computer has its own API key. MemEx's key is saved on the phone separately, so the Papa-s key is never sent to MemEx.
+function callBaseFor(t){ return t==='memex' ? MEMEX_BACKEND : NATIVE_BACKEND; }
+function callKeyFor(t){
+  if(t!=='memex') return API_KEY;
+  try{ return (localStorage.getItem('sentinel_api_key_memex')||'').trim(); }catch(e){ return ''; }
+}
+// Call requests go to the computer the call is with. PC windows fall back to their own backend.
+function callFetchTo(base,key,path,opts){
+  if(!key) return Promise.reject(new Error('no API key'));
+  opts=opts||{}; opts.headers=opts.headers||{};
+  opts.headers['X-Api-Key']=key;
+  return fetch((base||backend())+path,opts);
+}
+// Phone: 📷 asks which computer to call first
+function callPickTarget(){
+  if(CALL.id){ callShowBox(); return; }
+  if(document.getElementById('callPickModal')) return;
+  if(!document.getElementById('callPickStyle')){
+    var st=document.createElement('style'); st.id='callPickStyle';
+    st.textContent='#callPickModal{position:fixed;top:0;left:0;right:0;bottom:0;z-index:99998;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.75);}'+
+      '#callPickModal .cp-box{width:min(360px,90vw);background:var(--bg1);border:1px solid var(--border2);border-radius:12px;padding:20px;}'+
+      '#callPickModal .cp-title{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--text);margin-bottom:6px;}'+
+      '#callPickModal .cp-sub{font-size:12.5px;color:var(--text2);line-height:1.5;margin-bottom:10px;}'+
+      '#callPickModal button{display:block;width:100%;font-family:var(--mono);font-size:12px;background:transparent;border:1px solid var(--border2);border-radius:8px;color:var(--text);height:42px;margin-top:8px;cursor:pointer;}'+
+      '#callPickModal button:hover{border-color:var(--accent2);}'+
+      '#callPickModal .cp-cancel{color:var(--text2);}'+
+      '#callPickModal input{box-sizing:border-box;width:100%;font-family:var(--mono);font-size:12px;background:var(--bg2);border:1px solid var(--border2);border-radius:6px;color:var(--text);padding:0 10px;height:38px;margin-top:10px;outline:none;}'+
+      '#callPickModal .cp-err{min-height:16px;margin-top:8px;font-family:var(--mono);font-size:11px;color:#f87171;}';
+    document.head.appendChild(st);
+  }
+  var m=document.createElement('div'); m.id='callPickModal';
+  m.innerHTML='<div class="cp-box">'+
+    '<div class="cp-title">CALL WHICH COMPUTER?</div>'+
+    '<div class="cp-sub">Your phone camera and mic will call that computer, and its webcam will answer.</div>'+
+    '<button type="button" id="cpPapa">Papa-s (main desktop)</button>'+
+    '<button type="button" id="cpMemex">MemEx</button>'+
+    '<div id="cpKeyWrap" hidden>'+
+      '<input id="cpKey" type="password" placeholder="MemEx API key" autocomplete="off" spellcheck="false">'+
+      '<button type="button" id="cpKeyGo">Save key and call MemEx</button>'+
+    '</div>'+
+    '<div class="cp-err" id="cpErr"></div>'+
+    '<button type="button" class="cp-cancel" id="cpCancel">Cancel</button>'+
+  '</div>';
+  document.body.appendChild(m);
+  var err=document.getElementById('cpErr');
+  function close(){ m.remove(); }
+  document.getElementById('cpCancel').onclick=close;
+  m.addEventListener('click',function(e){ if(e.target===m) close(); });
+  document.getElementById('cpPapa').onclick=function(){ close(); callPhoneStart('papa'); };
+  document.getElementById('cpMemex').onclick=function(){
+    if(callKeyFor('memex')){ close(); callPhoneStart('memex'); return; }
+    document.getElementById('cpKeyWrap').hidden=false;
+    setTimeout(function(){ document.getElementById('cpKey').focus(); },50);
+  };
+  var go=document.getElementById('cpKeyGo'), inp=document.getElementById('cpKey');
+  go.onclick=function(){
+    var k=inp.value.trim();
+    if(!k){ err.textContent="Enter MemEx's key first."; return; }
+    go.disabled=true; err.textContent='Checking key...';
+    fetch(MEMEX_BACKEND+'/system/info',{headers:{'X-Api-Key':k},signal:AbortSignal.timeout(8000)}).then(function(r){
+      if(r.status===401||r.status===403){ err.textContent='MemEx rejected that key.'; go.disabled=false; return; }
+      if(!r.ok){ err.textContent='MemEx answered with status '+r.status+'. Key not saved.'; go.disabled=false; return; }
+      try{ localStorage.setItem('sentinel_api_key_memex',k); }catch(e){}
+      close(); callPhoneStart('memex');
+    }).catch(function(){ err.textContent='Could not reach MemEx. Is it on and on Tailscale?'; go.disabled=false; });
+  };
 }
 function ts(){return new Date().toLocaleTimeString('en-US',{hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});}
 
@@ -1339,7 +1411,7 @@ function callUiRefresh(){
 }
 // Ends the call on this side and tells the server. Safe to call more than once.
 function callEnd(reason){
-  var id=CALL.id, pc=CALL.pc;
+  var id=CALL.id, pc=CALL.pc, base=CALL.base, key=CALL.key||API_KEY;
   if(!id && !pc) return;
   clearInterval(CALL.pollT); clearInterval(CALL.beatT); clearInterval(CALL.uiT);
   [CALL.cam,CALL.mic].forEach(function(s){ if(s) s.getTracks().forEach(function(t){ t.stop(); }); });
@@ -1353,8 +1425,8 @@ function callEnd(reason){
   if(l) l.srcObject=null;
   var box=document.getElementById('callBox'); if(box) box.style.display='none';
   var ban=document.getElementById('callBanner'); if(ban) ban.style.display='none';
-  if(id && API_KEY){
-    bfetch(backend()+'/call/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id}),keepalive:true}).catch(function(){});
+  if(id && key){
+    callFetchTo(base,key,'/call/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id}),keepalive:true}).catch(function(){});
   }
   if(reason){ var st=document.getElementById('st-l'); if(st) st.textContent=reason; }
 }
@@ -1382,10 +1454,10 @@ function callToggleCam(){ callToggle('video'); }
 function callToggleMic(){ callToggle('audio'); }
 function callStartBeat(){
   if(CALL.beatT) clearInterval(CALL.beatT);
-  var id=CALL.id;
+  var id=CALL.id, base=CALL.base, key=CALL.key||API_KEY;
   var beat=function(){
     if(CALL.id!==id) return;
-    bfetch(backend()+'/call/beat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).catch(function(){});
+    callFetchTo(base,key,'/call/beat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})}).catch(function(){});
   };
   beat();
   CALL.beatT=setInterval(beat,10000);
@@ -1399,9 +1471,13 @@ function callNativePerm(){
     if(!r || r.status!=='granted') throw new Error('Media permission denied');
   });
 }
-function callPhoneStart(){
+function callPhoneStart(target){
   if(CALL.id){ callShowBox(); return; }
-  if(!API_KEY){ callNotice('Set your API key first.'); return; }
+  var t=target==='memex'?'memex':'papa';
+  var base=callBaseFor(t), key=callKeyFor(t);
+  if(!key){ callNotice(t==='memex'?"Enter MemEx's key first.":'Set your API key first.'); return; }
+  CALL.base=base; CALL.key=key;
+  var who=t==='memex'?'MemEx':'Papa-s';
   callSetStatus('Starting the call...');
   callNotice('Starting the call…');
   callNativePerm().then(function(){
@@ -1424,11 +1500,11 @@ function callPhoneStart(){
       .then(function(){ return callWaitIce(CALL.pc); })
       .then(function(){
         callShowBox();
-        callSetStatus('Calling the PC...');
-        return bfetch(backend()+'/call/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:CALL.pc.localDescription.sdp}),signal:AbortSignal.timeout(8000)});
+        callSetStatus('Calling '+who+'...');
+        return callFetchTo(base,key,'/call/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:CALL.pc.localDescription.sdp}),signal:AbortSignal.timeout(8000)});
       })
       .then(function(r){
-        if(!r.ok){ callEnd(r.status===409?'Sentinel is already in a call.':'The PC did not take the call. Is it online?'); return; }
+        if(!r.ok){ callEnd(r.status===409?'Sentinel is already in a call.':who+' did not take the call. Is it online?'); return; }
         return r.json().then(function(d){
           CALL.id=d.id;
           CALL.pollT=setInterval(callPhonePoll,1000);
@@ -1450,9 +1526,9 @@ function callPcWatchEnd(){
 function callPhonePoll(){
   if(!CALL.id||CALL.role!=='phone') return;
   var id=CALL.id;
-  bfetch(backend()+'/call/state?id='+encodeURIComponent(id)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
+  callFetchTo(CALL.base,CALL.key||API_KEY,'/call/state?id='+encodeURIComponent(id)).then(function(r){ return r.ok?r.json():null; }).then(function(d){
     if(!d||CALL.id!==id) return;
-    if(d.state==='unanswered'){ callEnd('The PC did not answer. Is the Sentinel window open on papa-s?'); return; }
+    if(d.state==='unanswered'){ callEnd('The computer did not answer. Is its Sentinel window open?'); return; }
     if(d.state==='ended'){ callEnd(CALL.answered?'The PC ended the call.':'The call ended.'); return; }
     if(d.state==='connecting' && d.sdp && !CALL.answered){
       CALL.answered=true;
@@ -5453,5 +5529,119 @@ setTimeout(function(){ if(hasKey()){ loadLib(); pollDesk(); } },1200);
     <button id="callAccept" onclick="callRespond(true)">Answer</button>
   </div>
 </div>
+<style id="emerg-style">
+#emerg{position:fixed;inset:0;z-index:99999;display:none;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;text-align:center;color:#fff;background:#b00010;animation:emergFlash .8s steps(1,end) infinite;cursor:pointer;user-select:none}
+#emerg.on{display:flex}
+.emerg-btn{color:#ff5a5a}
+.emerg-btn.armed{background:#b00010;color:#fff;font-size:13px}
+@keyframes emergFlash{0%{background:#b00010}50%{background:#1a0000}}
+body.lowres #emerg{animation:emergFlash .8s steps(1,end) infinite!important}
+#emerg .emerg-title{font-size:min(17vw,230px);font-weight:900;letter-spacing:.03em;line-height:1;text-shadow:0 0 30px #fff}
+#emerg .emerg-sub{font-size:min(4.6vw,44px);font-weight:700}
+#emerg button{font-size:min(4vw,34px);padding:22px 40px;border:0;border-radius:14px;background:#fff;color:#7a0000;font-weight:900;cursor:pointer}
+</style>
+<div id="emerg" role="alertdialog" aria-live="assertive" aria-label="Emergency alarm">
+  <div class="emerg-title">HELP NEEDED</div>
+  <div class="emerg-sub" id="emergSub">Emergency alarm is on</div>
+  <button id="emergStop" type="button">I'M OK — STOP ALARM</button>
+</div>
+<script id="emerg-script">
+// ===== EMERGENCY ALARM (2026-12-20) =====
+// Polls the backend. While active: full-screen flash + siren at full volume.
+// Stop on any screen clears it everywhere (backend relays to the other PC).
+var emergOn=false;
+var emergAudio={ctx:null,osc:null,timer:null};
+function emergResume(){
+  try{ if(emergAudio.ctx&&emergAudio.ctx.state==='suspended') emergAudio.ctx.resume(); }catch(e){}
+}
+function emergStartSound(){
+  if(typeof IS_NATIVE!=='undefined'&&IS_NATIVE) return; // the phone plays its own siren natively
+  if(window.sentinelEnv&&window.sentinelEnv.isElectron) return; // the desktop emergency windows play it
+  if(emergAudio.ctx) return;
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return;
+    var ctx=new AC();
+    var osc=ctx.createOscillator();
+    osc.type='sawtooth';
+    var gain=ctx.createGain();
+    gain.gain.value=1.0;
+    osc.connect(gain); gain.connect(ctx.destination);
+    var sweep=function(){
+      var t=ctx.currentTime;
+      osc.frequency.cancelScheduledValues(t);
+      osc.frequency.setValueAtTime(600,t);
+      osc.frequency.linearRampToValueAtTime(1400,t+0.6);
+      osc.frequency.linearRampToValueAtTime(600,t+1.2);
+    };
+    sweep();
+    osc.start();
+    emergAudio.ctx=ctx; emergAudio.osc=osc;
+    emergAudio.timer=setInterval(sweep,1200);
+    emergResume();
+  }catch(e){}
+}
+function emergStopSound(){
+  if(emergAudio.timer) clearInterval(emergAudio.timer);
+  try{ if(emergAudio.osc) emergAudio.osc.stop(); }catch(e){}
+  try{ if(emergAudio.ctx) emergAudio.ctx.close(); }catch(e){}
+  emergAudio={ctx:null,osc:null,timer:null};
+}
+function emergShow(s){
+  var el=document.getElementById('emerg');
+  if(!el) return;
+  var sub=document.getElementById('emergSub');
+  if(sub) sub.textContent='Alarm started'+(s.by?' by '+s.by:'')+' at '+new Date(s.since_ms||Date.now()).toLocaleTimeString();
+  el.classList.add('on');
+  emergStartSound();
+}
+function emergHide(){
+  var el=document.getElementById('emerg');
+  if(el) el.classList.remove('on');
+  emergStopSound();
+}
+function emergPoll(){
+  bfetch(backend()+'/emergency/status').then(function(r){return r.ok?r.json():null;}).then(function(s){
+    if(!s) return;
+    if(s.active){ if(!emergOn){ emergOn=true; emergShow(s); } else { emergStartSound(); } }
+    else if(emergOn){ emergOn=false; emergHide(); }
+  }).catch(function(){});
+}
+var emergArmTimer=null;
+function emergDisarm(){
+  var b=document.getElementById('emergBtn');
+  if(b){ b.classList.remove('armed'); b.textContent='🚨'; }
+}
+// Phone button: first tap arms it, second tap within 3 s sends the alarm (no accidental triggers).
+function emergPhoneTap(){
+  var b=document.getElementById('emergBtn');
+  if(!b) return;
+  if(!b.classList.contains('armed')){
+    b.classList.add('armed'); b.textContent='TAP AGAIN';
+    clearTimeout(emergArmTimer);
+    emergArmTimer=setTimeout(emergDisarm,3000);
+    return;
+  }
+  clearTimeout(emergArmTimer); emergDisarm();
+  bfetch(backend()+'/emergency/trigger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({by:'phone'})})
+    .then(function(r){ return r.ok?r.json():null; })
+    .then(function(st){ if(st&&st.active){ emergOn=true; emergShow(st); } })
+    .catch(function(){});
+}
+function emergStop(){
+  emergResume();
+  bfetch(backend()+'/emergency/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({by:'screen'})})
+    .then(function(r){ if(r.ok){ emergOn=false; emergHide(); } })
+    .catch(function(){});
+}
+(function(){
+  var el=document.getElementById('emerg');
+  var btn=document.getElementById('emergStop');
+  if(el) el.addEventListener('click',function(){ emergResume(); });
+  if(btn) btn.addEventListener('click',function(e){ e.stopPropagation(); emergStop(); });
+  emergPoll();
+  setInterval(emergPoll,2000);
+})();
+</script>
 </body>
 </html>
