@@ -961,6 +961,257 @@ def git_status(path: str = "~"):
     r = subprocess.run("git status && git log --oneline -5", shell=True, capture_output=True, text=True, cwd=p, timeout=10)
     return {"output": r.stdout or r.stderr}
 
+# ── GIT PANEL: status, pull, push, commit, and a model-drafted commit message (this repo only) ──
+# Every git call is a fixed argument list (never a shell string). Only files that `git status` reports can be
+# committed, and files that look like secrets are refused.
+GIT_REPO = Path(__file__).resolve().parent
+GIT_DRAFT_MODEL = os.environ.get("SENTINEL_GIT_MODEL", "mistral:latest")
+_git_lock = threading.Lock()
+_GIT_SECRET_RE = re.compile(
+    r"(^|/)(\.env(\..+)?|id_rsa|id_ed25519|credentials?\.json|secrets?\.(json|ya?ml|env|txt))$"
+    r"|\.(pem|key|p12|pfx|kdbx)$",
+    re.I,
+)
+_GIT_LABELS = {"A": "added", "M": "modified", "D": "deleted", "R": "renamed", "C": "copied", "T": "type changed"}
+_GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes"}
+
+
+class GitCommitReq(BaseModel):
+    message: str
+    paths: list[str] = []
+
+
+class GitDraftReq(BaseModel):
+    paths: list[str] = []
+
+
+def _git_run(args, timeout=30, input_text=None):
+    try:
+        return subprocess.run(["git", *args], cwd=str(GIT_REPO), capture_output=True, text=True,
+                              timeout=timeout, input=input_text, env=_GIT_ENV)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, f"git timed out after {timeout} seconds.")
+    except FileNotFoundError:
+        raise HTTPException(500, "git is not installed on this computer.")
+
+
+def _git_text(r):
+    return ((r.stdout or "") + (r.stderr or "")).strip()
+
+
+def _git_status_info():
+    r = _git_run(["status", "--porcelain=v1", "-b", "-z", "--untracked-files=all"], timeout=20)
+    if r.returncode != 0:
+        raise HTTPException(500, _git_text(r) or "git status failed.")
+    recs = r.stdout.split("\0")
+    branch, upstream, ahead, behind = "", "", 0, 0
+    files = []
+    i = 0
+    while i < len(recs):
+        rec = recs[i]
+        i += 1
+        if not rec:
+            continue
+        if rec.startswith("## "):
+            head, _, track = rec[3:].partition(" [")
+            track = track.rstrip("]")
+            if head.startswith("No commits yet on "):
+                branch = head[len("No commits yet on "):]
+            elif "..." in head:
+                branch, _, upstream = head.partition("...")
+            else:
+                branch = head
+            m = re.search(r"ahead (\d+)", track)
+            ahead = int(m.group(1)) if m else 0
+            m = re.search(r"behind (\d+)", track)
+            behind = int(m.group(1)) if m else 0
+            continue
+        xy, path = rec[:2], rec[3:]
+        orig = None
+        if xy[0] in "RC" or xy[1] in "RC":
+            # A rename or copy is followed by its old name in its own record.
+            orig = recs[i] if i < len(recs) else None
+            i += 1
+        x, y = xy[0], xy[1]
+        untracked = False
+        if xy == "??":
+            label, untracked = "new file", True
+        elif "U" in xy or xy in ("AA", "DD"):
+            label = "conflict"
+        else:
+            label = _GIT_LABELS.get(x if x != " " else y, "changed")
+        secret = bool(_GIT_SECRET_RE.search(path)) or bool(orig and _GIT_SECRET_RE.search(orig))
+        files.append({"path": path, "orig": orig, "label": label, "staged": x not in " ?",
+                      "untracked": untracked, "secret": secret})
+    return {"branch": branch or "(detached)", "upstream": upstream, "ahead": ahead, "behind": behind,
+            "files": files, "clean": not files}
+
+
+def _git_checked_paths(paths, info):
+    # Only paths that git status reports are accepted, so nothing outside the change list can be staged.
+    by_path = {f["path"]: f for f in info["files"]}
+    out = []
+    for p in dict.fromkeys(paths or []):
+        f = by_path.get(p)
+        if f is None:
+            raise HTTPException(400, f"'{p}' is not a changed file any more. Refresh the panel and try again.")
+        out.append(p)
+        if f.get("orig"):
+            out.append(f["orig"])
+    if not out:
+        raise HTTPException(400, "Pick at least one changed file.")
+    return list(dict.fromkeys(out))
+
+
+def _fallback_commit_message(paths):
+    names = [p.rsplit("/", 1)[-1] for p in paths]
+    if not names:
+        return "Update files"
+    if len(names) <= 3:
+        return "Update " + ", ".join(names)
+    return f"Update {len(names)} files"
+
+
+def _clean_commit_message(text):
+    s = (text or "").strip()
+    s = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", s).strip()
+    lines = s.splitlines()
+    if len(lines) > 1 and re.match(r"(?i)^(commit message|here('s| is)\b).*:\s*$", lines[0].strip()):
+        lines = lines[1:]
+    lines = [ln.rstrip() for ln in lines]
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if not lines:
+        return ""
+    subject = lines[0].strip().strip('"').strip("'")
+    if len(subject) > 72:
+        subject = subject[:72].rsplit(" ", 1)[0]
+    return "\n".join([subject] + lines[1:]).strip()
+
+
+def _ollama_generate(prompt):
+    # The local model runs partly on the CPU here, so keep the reply short and give it time.
+    import httpx
+    payload = {"model": GIT_DRAFT_MODEL, "prompt": prompt, "stream": False,
+               "options": {"temperature": 0.2, "num_predict": 120}}
+    with httpx.Client(timeout=httpx.Timeout(90, connect=5)) as client:
+        resp = client.post(OLLAMA_INTERNAL_URL + "/api/generate", json=payload)
+    resp.raise_for_status()
+    return resp.json().get("response", "")
+
+
+@app.get("/git/panel", dependencies=[Depends(verify_key)])
+def git_panel():
+    with _git_lock:
+        info = _git_status_info()
+        lr = _git_run(["log", "--format=%h%x09%s%x09%cr", "-5"], timeout=10)
+    log = []
+    if lr.returncode == 0:
+        for ln in lr.stdout.splitlines():
+            parts = ln.split("\t", 2)
+            if len(parts) == 3:
+                log.append({"hash": parts[0], "subject": parts[1], "when": parts[2]})
+    info["log"] = log
+    return info
+
+
+@app.post("/git/pull", dependencies=[Depends(verify_key)])
+def git_pull():
+    # Fast-forward only: if the branch has split from GitHub, git refuses and nothing is merged or rewritten.
+    with _git_lock:
+        r = _git_run(["pull", "--ff-only"], timeout=120)
+    return {"ok": r.returncode == 0, "output": _git_text(r) or "Already up to date."}
+
+
+@app.post("/git/push", dependencies=[Depends(verify_key)])
+def git_push():
+    # Never forces. Sets the upstream the first time the branch is pushed.
+    with _git_lock:
+        info = _git_status_info()
+        args = ["push", "origin", "HEAD"] if info["upstream"] else ["push", "-u", "origin", "HEAD"]
+        r = _git_run(args, timeout=120)
+    return {"ok": r.returncode == 0, "output": _git_text(r) or "Pushed."}
+
+
+@app.post("/git/draft", dependencies=[Depends(verify_key)])
+def git_draft(req: GitDraftReq):
+    # Collects the diff for the chosen files under the lock, then asks the local model without holding it.
+    with _git_lock:
+        info = _git_status_info()
+        expanded = _git_checked_paths(req.paths, info)
+        untracked = {f["path"] for f in info["files"] if f.get("untracked")}
+        tracked = [p for p in expanded if p not in untracked]
+        parts = []
+        if tracked:
+            r = _git_run(["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "HEAD", "--", *tracked], timeout=30)
+            if r.returncode != 0:
+                r = _git_run(["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--", *tracked], timeout=30)
+            if r.stdout:
+                parts.append(r.stdout)
+    for p in expanded:
+        if p in untracked and not _GIT_SECRET_RE.search(p):
+            fp = GIT_REPO / p
+            try:
+                if fp.is_file() and fp.stat().st_size <= 100_000:
+                    lines = fp.read_text(errors="replace").splitlines()[:40]
+                    parts.append(f"New file {p}:\n" + "\n".join(lines))
+            except OSError:
+                pass
+    diff_text = "\n".join(parts).strip()
+    if len(diff_text) > 3000:
+        diff_text = diff_text[:3000] + "\n[... diff truncated ...]"
+    shown = list(dict.fromkeys(req.paths))
+    prompt = (
+        "Write a git commit message for these changes to the Sentinel-V2 project.\n"
+        "Rules: the first line is an imperative summary under 72 characters, like 'Add git panel to sidebar'. "
+        "Add up to 4 short bullet lines after a blank line only if the change needs more detail. "
+        "Output only the commit message: no quotes, no code fences, no preface.\n\n"
+        "Files: " + ", ".join(shown) + "\n\nChanges:\n" + (diff_text or "(no diff text available)")
+    )
+    try:
+        msg = _clean_commit_message(_ollama_generate(prompt))
+        if msg:
+            return {"message": msg, "source": "model", "model": GIT_DRAFT_MODEL}
+        note = "the model returned nothing usable"
+    except Exception as e:
+        note = f"Ollama could not draft a message ({type(e).__name__})"
+    return {"message": _fallback_commit_message(shown), "source": "fallback", "note": note}
+
+
+@app.post("/git/commit", dependencies=[Depends(verify_key)])
+def git_commit(req: GitCommitReq):
+    message = (req.message or "").replace("\r", "").strip()
+    if not message:
+        raise HTTPException(400, "Write a commit message first.")
+    if len(message) > 4000:
+        raise HTTPException(400, "The commit message is too long (4000 characters at most).")
+    with _git_lock:
+        info = _git_status_info()
+        chosen = _git_checked_paths(req.paths, info)
+        secret = [p for p in chosen if _GIT_SECRET_RE.search(p)]
+        if secret:
+            raise HTTPException(400, "Not committing files that look like secrets: " + ", ".join(secret))
+        existing = [p for p in chosen if (GIT_REPO / p).exists() or (GIT_REPO / p).is_symlink()]
+        gone = [p for p in chosen if p not in existing]
+        if existing:
+            add = _git_run(["--literal-pathspecs", "add", "-A", "--", *existing], timeout=60)
+            if add.returncode != 0:
+                raise HTTPException(500, _git_text(add) or "git add failed.")
+        if gone:
+            # A file deleted or renamed away: stage its removal. --ignore-unmatch covers a removal already staged.
+            rm = _git_run(["--literal-pathspecs", "rm", "-r", "--cached", "--ignore-unmatch", "-q", "--", *gone], timeout=60)
+            if rm.returncode != 0:
+                raise HTTPException(500, _git_text(rm) or "git rm failed.")
+        if _git_run(["--literal-pathspecs", "diff", "--cached", "--quiet", "--", *chosen], timeout=20).returncode == 0:
+            raise HTTPException(400, "The selected files have no changes to commit.")
+        # --only commits just the chosen paths, so anything else already staged stays staged for later.
+        r = _git_run(["--literal-pathspecs", "commit", "-F", "-", "--only", "--", *chosen], timeout=60,
+                     input_text=message + "\n")
+        if r.returncode != 0:
+            raise HTTPException(500, _git_text(r) or "git commit failed.")
+    return {"ok": True, "output": _git_text(r) or "Committed."}
+
+
 @app.get("/env", dependencies=[Depends(verify_key)])
 def env_vars():
     keys = ["HOME","USER","SHELL","PATH","LANG","TERM","DISPLAY","XDG_SESSION_TYPE","DESKTOP_SESSION","HOSTNAME"]
@@ -1242,6 +1493,10 @@ app.include_router(emergency_lib.make_router(verify_key))
 # ClamAV scans, quarantine and scan history live in security_scan.py.
 import security_scan as scan_lib
 app.include_router(scan_lib.make_router(verify_key))
+
+# Downloads watcher: every new file in ~/Downloads is scanned and flagged ones are quarantined (download_watch.py).
+import download_watch as dl_watch
+dl_watch.start()
 
 # ── DIRECT COMMANDS (voice and chat) ──
 # Open a game or app, music controls (playerctl) and volume, run without the language model.

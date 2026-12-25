@@ -16,3 +16,7 @@ backend/venv/
 
 # Downloaded game art (SteamGridDB cache)
 art_cache/
+
+# Chat logs and local backups: never commit
+Chats/
+backups/

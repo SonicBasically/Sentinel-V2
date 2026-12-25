@@ -290,6 +290,48 @@ body{--mode:var(--accent);}
 #file-chip .fname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
 #file-chip .rm{cursor:pointer;color:var(--text3);}#file-chip .rm:hover{color:var(--text);}
 /* ── VIRUS SCANNER ── */
+/* ── GIT PANEL (sidebar Tools > Git) — same look as the virus scanner window ── */
+.git-ov{position:fixed;inset:0;z-index:910;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,3,10,0.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
+.git-panel{width:min(680px,100%);max-height:90vh;display:flex;flex-direction:column;background:var(--bg1);border:1px solid var(--border2);border-radius:12px;color:var(--text);font-family:var(--mono);font-size:12px;overflow:hidden;}
+.git-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border2);}
+.git-title{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);}
+.git-x{background:none;border:none;color:var(--text3);font-size:20px;cursor:pointer;line-height:1;padding:0 4px;}
+.git-x:hover{color:var(--text);}
+.git-body{padding:14px 16px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-height:0;}
+.git-sub{color:var(--text2);line-height:1.5;}
+.git-sec{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text3);}
+.git-note{font-size:11px;color:var(--text3);line-height:1.5;}
+.git-files{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px;}
+.git-file{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer;}
+.git-file:hover{background:var(--bg2);}
+.git-file input{margin:0;flex-shrink:0;}
+.git-fpath{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);}
+.git-fstat{color:var(--text3);font-size:11px;flex-shrink:0;}
+.git-file.secret{cursor:default;}
+.git-file.secret .git-fpath{color:#f87171;}
+.git-msg{width:100%;min-height:96px;resize:vertical;box-sizing:border-box;background:var(--bg2);color:var(--text);border:1px solid var(--border2);border-radius:8px;padding:8px;font-family:var(--mono);font-size:12px;}
+.git-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.git-btn{font-family:var(--mono);font-size:11px;background:transparent;border:1px solid var(--border2);border-radius:6px;color:var(--text2);padding:6px 10px;cursor:pointer;}
+.git-btn:hover:not(:disabled){color:var(--text);border-color:#3a3a3a;}
+.git-btn.primary{color:var(--accent);border-color:var(--accent2);}
+.git-btn.warn{color:#fbbf24;border-color:#78591c;}
+.git-btn:disabled{opacity:.5;cursor:default;}
+.git-out{white-space:pre-wrap;word-break:break-word;background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:8px;max-height:140px;overflow:auto;color:var(--text2);}
+.git-out.err{color:#f87171;}
+.git-log{display:flex;flex-direction:column;gap:4px;color:var(--text2);}
+.git-log b{color:var(--text3);font-weight:normal;}
+/* Opening animation: the dim backdrop fades in, then the window rises into place. */
+@keyframes gitFade{from{opacity:0;}to{opacity:1;}}
+@keyframes gitRise{from{opacity:0;transform:translateY(14px) scale(.97);}to{opacity:1;transform:none;}}
+.git-ov{animation:gitFade .18s ease-out both;}
+.git-panel{animation:gitRise .26s cubic-bezier(.2,.8,.2,1) both;}
+/* Closing animation: the window sinks and the backdrop fades out (about 0.2s), then the panel is removed. */
+@keyframes gitFadeOut{from{opacity:1;}to{opacity:0;}}
+@keyframes gitSink{from{opacity:1;transform:none;}to{opacity:0;transform:translateY(10px) scale(.97);}}
+.git-ov.closing{animation:gitFadeOut .18s ease-in both;}
+.git-ov.closing .git-panel{animation:gitSink .18s ease-in both;}
+@media (prefers-reduced-motion: reduce){.git-ov,.git-panel,.git-ov.closing,.git-ov.closing .git-panel{animation:none;}}
+
 .scan-ov{position:fixed;inset:0;z-index:910;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,3,10,0.6);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);}
 .scan-panel{width:min(640px,100%);max-height:88vh;display:flex;flex-direction:column;background:var(--bg1);border:1px solid var(--border2);border-radius:12px;color:var(--text);font-family:var(--mono);font-size:12px;overflow:hidden;}
 .scan-head{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border2);}
@@ -902,7 +944,7 @@ body.lowres #xmas-snow,body.lowres #xmas-decor{display:none!important;}
         <button class="sb-btn" onclick="qcmd('screenshot')" data-kw="capture screen"><span class="ic"><svg class="ico"><use href="#i-camera"/></svg></span>Screenshot</button>
         <button class="sb-btn" onclick="qcmd('clipboard')" data-kw="copy paste"><span class="ic"><svg class="ico"><use href="#i-clipboard"/></svg></span>Clipboard</button>
         <button class="sb-btn" onclick="qcmd('volume')" data-kw="audio sound"><span class="ic"><svg class="ico"><use href="#i-volume"/></svg></span>Volume</button>
-        <button class="sb-btn" onclick="qcmd('git')" data-kw="repo commit branch"><span class="ic"><svg class="ico"><use href="#i-git-branch"/></svg></span>Git status</button>
+        <button class="sb-btn" onclick="openGitPanel()" data-kw="git repo commit branch pull push status changes"><span class="ic"><svg class="ico"><use href="#i-git-branch"/></svg></span>Git</button>
         <button class="sb-btn" onclick="qcmd('memory_recall')" data-kw="remember notes recall"><span class="ic"><svg class="ico"><use href="#i-brain"/></svg></span>My memory</button>
         </div>
         <div class="sb-nores" id="cmdNoRes" style="display:none">No commands match</div>
@@ -4170,6 +4212,222 @@ var _scanHere=/(^|[?&])stats=peer(&|$)/.test(window.location.search)?'peer':'loc
 var _scanMachine=_scanHere, _scanNames={local:'Papa-s',peer:'MemEx'}, _scanOv=null, _scanData={status:null,quarantine:null,history:null};
 var _scanResult=null, _scanBusy='', _scanErr='', _scanLoadErr='', _scanPathDraft='';
 function scEl(tag,cls,text){var el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
+/* ── GIT PANEL: status, pull, push, commit, and a model-drafted commit message (Sentinel-V2 repo only) ── */
+var _gitOv=null, _gitInfo=null, _gitLoadErr='', _gitBusy=false, _gitWorking='';
+var _gitClosing=false, _gitCloseT=null;   // true while the closing animation runs
+var _gitChecked={};   // path -> false when unticked; missing means ticked
+var _gitMsg='', _gitMsgNote='';
+var _gitOut=null;     // {text, err} from the last pull, push or commit
+var _gitArmed='', _gitArmT=null;   // 'pull' or 'push' while waiting for the second click
+var _gitEls={};
+function gEl(tag,cls,text){var el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=text;return el;}
+function gitCall(method,path,body){
+  var opts={method:method,headers:{}};
+  if(body!==undefined){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(body);}
+  return bfetch(backend()+path,opts).then(function(r){
+    return r.json().catch(function(){return {};}).then(function(d){
+      if(!r.ok) throw new Error(d.detail||('Git returned '+r.status));
+      return d;
+    });
+  });
+}
+function gitSelected(){
+  if(!_gitInfo) return [];
+  return _gitInfo.files.filter(function(f){return !f.secret && _gitChecked[f.path]!==false;}).map(function(f){return f.path;});
+}
+function openGitPanel(){
+  if(_gitClosing) _gitFinishClose();   // a re-open during the closing animation finishes that close first
+  if(_gitOv) return;
+  _gitOut=null; _gitArmed=''; clearTimeout(_gitArmT);
+  _gitOv=gEl('div','git-ov'); _gitOv.id='gitOv';
+  _gitOv.addEventListener('click',function(e){ if(e.target===_gitOv) closeGitPanel(); });
+  var pn=gEl('div','git-panel');
+  pn.setAttribute('role','dialog'); pn.setAttribute('aria-modal','true'); pn.setAttribute('aria-label','Git panel');
+  var head=gEl('div','git-head'); head.appendChild(gEl('div','git-title','Git — Sentinel-V2'));
+  var x=gEl('button','git-x','×'); x.setAttribute('aria-label','Close Git panel'); x.onclick=closeGitPanel;
+  head.appendChild(x); pn.appendChild(head);
+  pn.appendChild(gEl('div','git-body'));
+  _gitOv.appendChild(pn); document.body.appendChild(_gitOv);
+  window.addEventListener('keydown',_gitKey);
+  x.focus();
+  _gitWorking='Loading…';
+  gitRender();
+  gitRefreshData();
+}
+function _gitReducedMotion(){
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+function _gitFinishClose(){
+  clearTimeout(_gitCloseT);
+  if(_gitOv && _gitOv.parentNode) _gitOv.parentNode.removeChild(_gitOv);
+  _gitOv=null; _gitInfo=null; _gitArmed=''; _gitWorking=''; _gitEls={}; _gitClosing=false;
+}
+function closeGitPanel(){
+  if(!_gitOv || _gitClosing) return;
+  window.removeEventListener('keydown',_gitKey);
+  clearTimeout(_gitArmT); _gitArmed='';
+  if(_gitReducedMotion()){ _gitFinishClose(); return; }
+  _gitClosing=true;
+  _gitOv.classList.add('closing');
+  _gitCloseT=setTimeout(_gitFinishClose,200);   // matches the 0.18s closing animation
+}
+function _gitKey(e){
+  // Escape closes the panel, but not while typing a commit message.
+  if(e.key==='Escape' && !(e.target && e.target.tagName==='TEXTAREA')) closeGitPanel();
+}
+function gitRefreshData(){
+  if(!_gitOv) return Promise.resolve();
+  return gitCall('GET','/git/panel').then(function(d){
+    _gitInfo=d; _gitLoadErr='';
+  }).catch(function(e){
+    _gitInfo=null; _gitLoadErr=e.message;
+  }).then(function(){ gitRender(); });
+}
+function gitSyncButtons(){
+  var n=gitSelected().length, hasMsg=(_gitMsg||'').trim().length>0;
+  if(_gitEls.draft){ _gitEls.draft.disabled=_gitBusy||!n; }
+  if(_gitEls.commit){
+    _gitEls.commit.textContent='Commit '+n+' file'+(n===1?'':'s');
+    _gitEls.commit.disabled=_gitBusy||!n||!hasMsg;
+    _gitEls.commit.title=!n?'Tick at least one file':(!hasMsg?'Write or draft a message first':'Commit the ticked files');
+  }
+  if(_gitEls.pull) _gitEls.pull.disabled=_gitBusy;
+  if(_gitEls.push) _gitEls.push.disabled=_gitBusy;
+}
+function gitRun(kind){
+  // Pull and push take two clicks: the first arms the button, the second within 5 seconds runs it.
+  if(_gitBusy) return;
+  if(_gitArmed!==kind){
+    _gitArmed=kind; clearTimeout(_gitArmT);
+    _gitArmT=setTimeout(function(){ if(_gitArmed===kind){ _gitArmed=''; gitRender(); } },5000);
+    gitRender();
+    return;
+  }
+  _gitArmed=''; clearTimeout(_gitArmT);
+  _gitBusy=true; _gitWorking=(kind==='pull'?'Pulling from GitHub…':'Pushing to GitHub…'); gitRender();
+  gitCall('POST','/git/'+kind,{}).then(function(d){
+    _gitOut={text:d.output||'Done.',err:!d.ok};
+  }).catch(function(e){
+    _gitOut={text:e.message,err:true};
+  }).then(function(){
+    _gitBusy=false; _gitWorking=''; return gitRefreshData();
+  });
+}
+function gitDraft(){
+  var sel=gitSelected();
+  if(_gitBusy||!sel.length) return;
+  _gitBusy=true; _gitWorking='Drafting a commit message with the local model (this can take a minute)…'; _gitOut=null; gitRender();
+  gitCall('POST','/git/draft',{paths:sel}).then(function(d){
+    _gitMsg=d.message||'';
+    if(d.source==='model'){
+      _gitMsgNote='Drafted by '+(d.model||'the local model')+'. Check it before you commit.';
+    }else{
+      _gitMsgNote='The model did not draft this, so it is a plain message'+(d.note?' ('+d.note+')':'')+'. Edit it before you commit.';
+    }
+  }).catch(function(e){
+    _gitOut={text:e.message,err:true};
+  }).then(function(){
+    _gitBusy=false; _gitWorking=''; gitRender();
+  });
+}
+function gitCommit(){
+  var sel=gitSelected(), msg=(_gitMsg||'').trim();
+  if(_gitBusy||!sel.length||!msg) return;
+  _gitBusy=true; _gitWorking='Committing…'; _gitOut=null; gitRender();
+  gitCall('POST','/git/commit',{message:msg,paths:sel}).then(function(d){
+    _gitOut={text:d.output||'Committed.',err:false};
+    _gitMsg=''; _gitMsgNote=''; _gitChecked={};
+  }).catch(function(e){
+    _gitOut={text:e.message,err:true};
+  }).then(function(){
+    _gitBusy=false; _gitWorking=''; return gitRefreshData();
+  });
+}
+function gitRender(){
+  if(!_gitOv) return;
+  var body=_gitOv.querySelector('.git-body');
+  body.innerHTML='';
+  _gitEls={};
+  var top=gEl('div','git-row');
+  var rf=gEl('button','git-btn','Refresh'); rf.disabled=_gitBusy; rf.onclick=function(){ _gitWorking='Refreshing…'; gitRender(); gitRefreshData().then(function(){ _gitWorking=''; }); };
+  top.appendChild(rf);
+  body.appendChild(top);
+  if(_gitWorking) body.appendChild(gEl('div','git-note',_gitWorking));
+  var d=_gitInfo;
+  if(!d){
+    body.appendChild(gEl('div','git-out err',_gitLoadErr?('Could not read the repo: '+_gitLoadErr):'Loading…'));
+    return;
+  }
+  var track=d.upstream
+    ? ((d.ahead||d.behind) ? (d.ahead+' ahead, '+d.behind+' behind '+d.upstream) : ('up to date with '+d.upstream))
+    : 'no upstream branch yet (Push will set one)';
+  body.appendChild(gEl('div','git-sub','Branch '+d.branch+' — '+track));
+  body.appendChild(gEl('div','git-sec', d.files.length ? ('Changed files ('+d.files.length+')') : 'Changed files'));
+  if(!d.files.length){
+    body.appendChild(gEl('div','git-note','Nothing to commit. The working tree is clean.'));
+  }else{
+    var list=gEl('div','git-files');
+    d.files.forEach(function(f){
+      var row=gEl('label','git-file'+(f.secret?' secret':''));
+      var cb=gEl('input'); cb.type='checkbox';
+      cb.checked=!f.secret && _gitChecked[f.path]!==false;
+      cb.disabled=!!f.secret || _gitBusy;
+      cb.onchange=function(){ _gitChecked[f.path]=cb.checked; gitSyncButtons(); };
+      row.appendChild(cb);
+      row.appendChild(gEl('span','git-fpath',f.path));
+      row.appendChild(gEl('span','git-fstat', f.secret?'looks like a secret: never committed':f.label));
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+
+    body.appendChild(gEl('div','git-sec','Commit message'));
+    var ta=gEl('textarea','git-msg');
+    ta.value=_gitMsg; ta.disabled=_gitBusy;
+    ta.placeholder='Draft a message with the button below, or type your own.';
+    ta.setAttribute('aria-label','Commit message');
+    ta.oninput=function(){ _gitMsg=ta.value; gitSyncButtons(); };
+    body.appendChild(ta);
+    if(_gitMsgNote) body.appendChild(gEl('div','git-note',_gitMsgNote));
+    var crow=gEl('div','git-row');
+    _gitEls.draft=gEl('button','git-btn','Draft message');
+    _gitEls.draft.onclick=gitDraft;
+    _gitEls.draft.title='Ask the local model to write a message for the ticked files';
+    _gitEls.commit=gEl('button','git-btn primary','Commit');
+    _gitEls.commit.onclick=gitCommit;
+    crow.appendChild(_gitEls.draft); crow.appendChild(_gitEls.commit);
+    body.appendChild(crow);
+  }
+
+  body.appendChild(gEl('div','git-sec','Sync with GitHub'));
+  var sr=gEl('div','git-row');
+  var pl=gEl('button','git-btn'+(_gitArmed==='pull'?' warn':''), _gitArmed==='pull'?'Confirm pull':'Pull');
+  pl.title='Bring in changes from GitHub. Fast-forward only: it stops if the branch has split.';
+  pl.onclick=function(){ gitRun('pull'); };
+  var ps=gEl('button','git-btn'+(_gitArmed==='push'?' warn':''), _gitArmed==='push'?'Confirm push':'Push');
+  ps.title='Send your commits to GitHub. Never forces.';
+  ps.onclick=function(){ gitRun('push'); };
+  _gitEls.pull=pl; _gitEls.push=ps;
+  sr.appendChild(pl); sr.appendChild(ps);
+  body.appendChild(sr);
+  body.appendChild(gEl('div','git-note', _gitArmed ? 'Click again within 5 seconds to confirm.' : 'Pull and push ask for one more click.'));
+
+  if(_gitOut){
+    body.appendChild(gEl('div','git-out'+(_gitOut.err?' err':''), _gitOut.text));
+  }
+
+  body.appendChild(gEl('div','git-sec','Recent commits'));
+  var lg=gEl('div','git-log');
+  (d.log||[]).forEach(function(c){
+    var r=gEl('div','');
+    r.appendChild(gEl('b','',c.hash+' · '+c.when));
+    r.appendChild(document.createTextNode(' '+c.subject));
+    lg.appendChild(r);
+  });
+  if(!(d.log||[]).length) lg.appendChild(gEl('div','git-note','No commits yet.'));
+  body.appendChild(lg);
+  gitSyncButtons();
+}
+
 function scanErrText(r){return r.json().then(function(d){return d.detail||('Scanner returned '+r.status);},function(){return 'Scanner returned '+r.status;});}
 function scanCall(method,path,body){
   var opts={method:method,headers:{}};
